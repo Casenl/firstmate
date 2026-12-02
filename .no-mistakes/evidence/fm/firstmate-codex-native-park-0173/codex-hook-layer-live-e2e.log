@@ -1,0 +1,11 @@
+ok - codex codex-cli 0.172.0 still publishes the hook feature flag firstmate disables
+ok - codex codex-cli 0.172.0 accepts the requested hook disablement for a firstmate crewmate launch
+ok - codex codex-cli 0.172.0: Stop parser checked 12 isolated cases with clean wrapper JSON and bounded continuation
+ok - codex codex-cli 0.172.0: the SessionStart hook digest detects the installed Codex and renders its protocol
+ok - codex codex-cli 0.172.0: a session resumed in a replaced app-server re-registers its park, receives a decision written while no watcher ran exactly once, polls 15s with no model call, and receives one real wake
+# all fm-codex-hook-layer-live-e2e tests passed
+
+real	1m58.194s
+user	0m32.643s
+sys	0m54.566s
+rc=0
