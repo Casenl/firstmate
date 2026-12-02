@@ -3134,8 +3134,9 @@ EOF
 #                                child home's relayed captain-hold- key; a
 #                                declared paused: wait and an [until=] date not
 #                                yet reached are exempt
-#   review:<task>:<url>          a recorded pr= on a yolo-off ship whose merge
-#                                the merge poll has not observed or retired
+#   review:<task>:<url>          a recorded pr= on a yolo-off ship whose newest
+#                                crew line is done and whose merge the merge
+#                                poll has not observed or retired
 #   review:<task>:local          a yolo-off local-only ship whose newest crew
 #                                line is done, so its branch waits to land
 # STATE/.captain-attention-reminders stores <id> TAB <first-seen> TAB
@@ -3257,12 +3258,12 @@ EOF
     case "$holds" in *$'\n'"$task"$'\n'*) continue ;; esac
     case "$(fm_meta_get "$meta" kind)" in secondmate|scout) continue ;; esac
     [ "$(fm_meta_get "$meta" yolo)" != on ] || continue
+    [ "$(status_line_verb "$(last_crew_status_line "$STATE/$task.status")")" = 'done' ] || continue
     url=$(fm_meta_get "$meta" pr)
     if [ -n "$url" ]; then
       captain_attention_pr_landed "$task" "$url" && continue
       printf 'review:%s:%s\t\t%s PR ready: %s\n' "$task" "$url" "$task" "$url"
-    elif [ "$(fm_meta_get "$meta" mode)" = local-only ] \
-      && [ "$(status_line_verb "$(last_crew_status_line "$STATE/$task.status")")" = 'done' ]; then
+    elif [ "$(fm_meta_get "$meta" mode)" = local-only ]; then
       printf 'review:%s:local\t\t%s branch ready to land\n' "$task" "$task"
     fi
   done

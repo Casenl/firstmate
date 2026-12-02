@@ -1287,12 +1287,13 @@ The flag is home-local and is not inherited by secondmate homes.
 ## Captain attention reminders (config/captain-attention-reminders)
 
 The optional local, gitignored `config/captain-attention-reminders` presence flag makes the watcher repeat, as a native Herdr notification, everything that still waits on the captain.
+The feature is off by default and does nothing until that flag is created in the home whose watcher runs inside the captain's Herdr session.
 It is token-free: the reminder runs inside the existing bash watcher poll, never queues a wake, and never starts a model turn, and a poll with nothing due stays silent.
 It reminds about these items, each counted once per task:
 
 - A backlog task held for the captain through `bin/fm-captain-hold.sh hold`, including credential needs and explicit captain actions recorded that way, while it is undated or on or after its `--until` date.
 - A still-open `needs-decision` or `blocked` record in this home's status logs, keyed or keyless, including a worker's credential blocker and a secondmate's relayed captain hold, unless the worker declared a `paused:` wait or the relayed hold's `[until=]` date has not arrived.
-- A recorded pull request on a ship without `yolo` merge authority, until the merge poll observes it merged or retires it.
+- A recorded pull request on a ship without `yolo` merge authority, once the newest worker line is `done`, until the merge poll observes it merged or retires it.
 - A `local-only` ship without `yolo` whose newest worker line is `done`, until cleanup.
 
 The backlog is read as the hold's current state, never as delivery proof: a pull request counts only from the task's recorded `pr=`.

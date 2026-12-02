@@ -69,6 +69,7 @@ test_classification() {
   printf 'needs-decision [at=%s] [key=captain-hold-later-1] [until=2026-12-20]: held\n' "$T0" > "$STATE/mate.status"
   printf 'needs-decision [at=%s] [key=captain-hold-now-1]: held\n' "$T0" >> "$STATE/mate.status"
   printf 'kind=ship\nyolo=off\nmode=no-mistakes\npr=%s\n' "$url" > "$STATE/ship.meta"
+  printf 'done: PR ready\n' > "$STATE/ship.status"
   printf 'kind=ship\nyolo=on\nmode=no-mistakes\npr=https://github.com/o/r/pull/9\n' > "$STATE/auto.meta"
   printf 'kind=secondmate\nyolo=off\npr=https://github.com/o/r/pull/10\n' > "$STATE/mate.meta"
   printf 'kind=ship\nyolo=off\nmode=no-mistakes\npr=%s\n' "$merged" > "$STATE/landed.meta"
@@ -84,6 +85,19 @@ test_classification() {
   [ "$(notifications)" = 0 ] || fail "a fresh item was reminded before one interval"
   no_wakes
   pass "decisions, blockers, relayed holds, PRs, and ready branches are classified; waits, deferrals, yolo, mates, and merged PRs are not"
+}
+
+test_pr_waits_for_done() {
+  reset_case
+  local url=https://github.com/o/r/pull/7
+  printf 'kind=ship\nyolo=off\nmode=no-mistakes\npr=%s\n' "$url" > "$STATE/ship.meta"
+  printf 'done: first pass\nworking: fixing CI\n' > "$STATE/ship.status"
+  captain_attention_reminder_tick "$T0"
+  [ "$(ledger_ids)" = '' ] || fail "a PR whose worker is still working was an item: $(ledger_ids)"
+  printf 'done: CI green\n' >> "$STATE/ship.status"
+  captain_attention_reminder_tick "$((T0 + 60))"
+  [ "$(ledger_ids)" = "review:ship:$url " ] || fail "a PR whose worker is done was not an item: $(ledger_ids)"
+  pass "a recorded PR counts only once the newest worker line is done"
 }
 
 test_backlog_hold_dedupes_its_task() {
@@ -196,7 +210,9 @@ test_resolution_cleans_up() {
   local url=https://github.com/o/r/pull/7
   printf 'needs-decision [at=%s] [key=api]: choose\n' "$T0" > "$STATE/worker.status"
   printf 'kind=ship\nyolo=off\npr=%s\n' "$url" > "$STATE/ship.meta"
+  printf 'done: PR ready\n' > "$STATE/ship.status"
   captain_attention_reminder_tick "$T0"
+  [ "$(ledger_ids)" = "decision:worker:api:$T0 review:ship:$url " ] || fail "unexpected items before resolution: $(ledger_ids)"
   printf 'resolved [key=api]: answered\n' >> "$STATE/worker.status"
   fm_pr_url_parse "$url"
   fm_pr_poll_merge_mark_notified "$STATE" ship "$FM_PR_PROVIDER" "$FM_PR_HOST" "$FM_PR_PATH" "$FM_PR_NUMBER"
@@ -262,7 +278,7 @@ test_watcher_loop() {
   pass "the actual watcher reminds once and keeps blocking without a wake"
 }
 
-fm_test_run test_disabled test_classification test_backlog_hold_dedupes_its_task \
+fm_test_run test_disabled test_classification test_pr_waits_for_done test_backlog_hold_dedupes_its_task \
   test_repeat_timing test_batching_and_concise_body test_restart_persistence \
   test_window_boundaries test_window_holds_back_until_open test_presence \
   test_resolution_cleans_up test_failed_delivery_retries test_invalid_settings \
