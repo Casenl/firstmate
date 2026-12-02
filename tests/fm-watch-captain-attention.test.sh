@@ -17,9 +17,15 @@ mkdir -p "$FM_STATE_OVERRIDE" "$FM_CONFIG_OVERRIDE" "$TMP_ROOT/bin"
 export TZ=UTC
 NOTIFY_LOG="$TMP_ROOT/notify.log"
 HERDR_RESULT="$TMP_ROOT/herdr-result"
+HERDR_SHOWN="$TMP_ROOT/herdr-shown"
+# Replies in herdr 0.9.5's notification show shape; herdr-shown picks the
+# shown value (default true) and herdr-result the exit status (default 0).
 cat > "$TMP_ROOT/bin/herdr" <<EOF
 #!/bin/sh
 printf '%s\n' "\$*" >> '$NOTIFY_LOG'
+shown=\$(cat '$HERDR_SHOWN' 2>/dev/null || echo true)
+if [ "\$shown" = true ]; then reason=shown; else reason=disabled; fi
+printf '{"id":"cli:notification:show","result":{"reason":"%s","shown":%s,"type":"notification_show"}}\n' "\$reason" "\$shown"
 exit "\$(cat '$HERDR_RESULT' 2>/dev/null || echo 0)"
 EOF
 chmod +x "$TMP_ROOT/bin/herdr"
@@ -31,7 +37,7 @@ T0=$((DAY + 36000))
 LEDGER="$STATE/.captain-attention-reminders"
 
 reset_case() {
-  rm -f -- "$STATE"/* "$STATE"/.[!.]* "$CONFIG"/* "$NOTIFY_LOG" "$HERDR_RESULT"
+  rm -f -- "$STATE"/* "$STATE"/.[!.]* "$CONFIG"/* "$NOTIFY_LOG" "$HERDR_RESULT" "$HERDR_SHOWN"
   rm -rf -- "$TMP_ROOT/data" "$TMP_ROOT/.tasks.toml"
   touch "$CONFIG/captain-attention-reminders"
 }
@@ -233,6 +239,26 @@ test_failed_delivery_retries() {
   pass "a failed notification is retried after the retry window, not marked reminded"
 }
 
+test_unshown_delivery_retries() {
+  reset_case
+  printf 'needs-decision [at=%s] [key=api]: choose\n' "$T0" > "$STATE/worker.status"
+  printf 'false\n' > "$HERDR_SHOWN"
+  captain_attention_reminder_tick "$((T0 + 7200))" 2>/dev/null
+  [ "$(notifications)" = 1 ] || fail "a due reminder was not attempted"
+  [ "$(cut -f3 "$LEDGER")" = 0 ] || fail "a shown:false reply was marked reminded: $(cat "$LEDGER")"
+  captain_attention_reminder_tick "$((T0 + 7499))" 2>/dev/null
+  [ "$(notifications)" = 1 ] || fail "a shown:false reply was retried inside the retry window"
+  captain_attention_reminder_tick "$((T0 + 7500))" 2>/dev/null
+  [ "$(notifications)" = 2 ] || fail "a shown:false reply was not retried after the retry window"
+  printf 'true\n' > "$HERDR_SHOWN"
+  captain_attention_reminder_tick "$((T0 + 7800))"
+  [ "$(notifications)" = 3 ] || fail "a shown:true reply after a shown:false one was not sent"
+  [ "$(cut -f3 "$LEDGER")" = "$((T0 + 7800))" ] || fail "a shown:true reply was not marked reminded: $(cat "$LEDGER")"
+  captain_attention_reminder_tick "$((T0 + 7900))"
+  [ "$(notifications)" = 3 ] || fail "a shown:true reminder repeated inside the interval"
+  pass "a shown:false reply counts as not delivered and is retried after the retry window"
+}
+
 test_watcher_loop() {
   local dir="$TMP_ROOT/watcher-loop" pid i=0 utc_hour offset
   utc_hour=$(date -u +%H)
@@ -260,5 +286,5 @@ test_watcher_loop() {
 fm_test_run test_disabled test_classification test_pr_waits_for_done test_backlog_hold_dedupes_its_task \
   test_repeat_timing test_batching_and_concise_body test_restart_persistence \
   test_window_boundaries test_window_holds_back_until_open test_presence \
-  test_resolution_cleans_up test_failed_delivery_retries \
+  test_resolution_cleans_up test_failed_delivery_retries test_unshown_delivery_retries \
   test_watcher_loop

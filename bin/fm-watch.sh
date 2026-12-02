@@ -3149,8 +3149,9 @@ EOF
 # away_record_present, so quiet mode still reminds) and the local time is from
 # 06:00 (inclusive) to 22:00 (exclusive). Outside that gate the ledger keeps
 # tracking, so held-back items arrive together at the next opening. A missing
-# or failing herdr marks nothing reminded and is retried at most every
-# CAPTAIN_ATTENTION_RETRY_SECS.
+# or failing herdr, or a reply whose result is not "shown":true (herdr answers
+# "shown":false while no client is attached), marks nothing reminded and is
+# retried at most every CAPTAIN_ATTENTION_RETRY_SECS.
 CAPTAIN_ATTENTION_INTERVAL_SECS=7200
 CAPTAIN_ATTENTION_READ_SECS=300
 CAPTAIN_ATTENTION_READ_TIMEOUT_SECS=${CAPTAIN_ATTENTION_READ_TIMEOUT_SECS:-20}
@@ -3277,7 +3278,7 @@ captain_attention_rows() {  # <R|D> <schedule>: that kind's rows without the tag
 
 captain_attention_reminder_tick() {  # [now-epoch], for deterministic clock callers
   local now=${1:-} interval=$CAPTAIN_ATTENTION_INTERVAL_SECS rc=0 today ledger old='' sched rows due
-  local items retry_file retry ids count title body tmp
+  local items retry_file retry ids count title body tmp reply
   [ -e "$CONFIG/captain-attention-reminders" ] || return 0
   [ -n "$now" ] || fm_epoch_seconds_to now
   captain_attention_window_open "$now" || rc=$?
@@ -3309,15 +3310,16 @@ captain_attention_reminder_tick() {  # [now-epoch], for deterministic clock call
       if [ "$count" -eq 1 ]; then title='Firstmate: 1 item waits for you'; else title="Firstmate: $count items wait for you"; fi
       body=$(printf '%s\n' "$due" | awk -F '\t' 'NR <= 3 { printf "%s%s", (NR > 1 ? "; " : ""), $2 } END { if (NR > 3) printf "; +%d more", NR - 3 }')
       if command -v herdr >/dev/null 2>&1 \
-        && fm_run_timed "$CAPTAIN_ATTENTION_NOTIFY_TIMEOUT_SECS" herdr notification show "$title" \
-          --body "$body" --sound request >/dev/null 2>&1; then
+        && reply=$(fm_run_timed "$CAPTAIN_ATTENTION_NOTIFY_TIMEOUT_SECS" herdr notification show "$title" \
+          --body "$body" --sound request 2>/dev/null) \
+        && printf '%s' "$reply" | jq -e '.result.shown == true' >/dev/null 2>&1; then
         rm -f -- "$retry_file"
         ids=$(printf '%s\n' "$due" | cut -f1)
         sched=$(printf '%s\n' "$sched" | awk -F '\t' -v OFS='\t' -v now="$now" -v ids="$ids" '
           BEGIN { n = split(ids, a, "\n"); for (i = 1; i <= n; i++) d[a[i]] = 1 }
           $1 == "R" && ($2 in d) { $4 = now } { print }')
       else
-        echo 'watcher: captain attention reminder could not reach herdr notification show' >&2
+        echo 'watcher: captain attention reminder was not shown by herdr notification show' >&2
         printf '%s\n' "$now" > "$retry_file" || return 1
       fi
     fi

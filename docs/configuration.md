@@ -1306,7 +1306,8 @@ Each item's first-seen and last-reminded times are kept in `state/.captain-atten
 Reminders repeat every two hours and are sent only while the captain is present and the watcher's local time is from 06:00 (inclusive) to 22:00 (exclusive).
 The captain counts as present unless the away record exists; quiet mode is a present captain and still gets reminders.
 Outside the window or while away, items keep their schedule, and everything due arrives together in one notification at the next opening.
-When `herdr` is missing or the notification fails, the watcher logs it, marks nothing reminded, and retries at most every five minutes.
+When `herdr` is missing, the notification fails, or Herdr replies `"shown":false` (as it does while no Herdr client is attached), the watcher logs it, marks nothing reminded, and retries at most every five minutes.
+Only a `"shown":true` reply counts as delivered.
 
 The notification reaches the Herdr session in the watcher's own environment, so enable the flag in the home whose supervision runs inside the captain's Herdr session.
 The flag is home-local and is not inherited by secondmate homes.
