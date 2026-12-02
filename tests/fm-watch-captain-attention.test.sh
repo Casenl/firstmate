@@ -28,7 +28,6 @@ PATH="$TMP_ROOT/bin:$PATH"
 # 2026-12-02 00:00 UTC; the reminders below are timed from 10:00 that day.
 DAY=1796169600
 T0=$((DAY + 36000))
-FM_CAPTAIN_REMINDER_INTERVAL_SECS=7200
 LEDGER="$STATE/.captain-attention-reminders"
 
 reset_case() {
@@ -165,19 +164,13 @@ test_restart_persistence() {
 
 test_window_boundaries() {
   local d=$DAY
-  captain_attention_window_open 06:00-22:00 "$((d + 5 * 3600 + 59 * 60))" && fail "05:59 counted inside"
-  captain_attention_window_open 06:00-22:00 "$((d + 6 * 3600))" || fail "06:00 counted outside"
-  captain_attention_window_open 06:00-22:00 "$((d + 21 * 3600 + 59 * 60))" || fail "21:59 counted outside"
-  captain_attention_window_open 06:00-22:00 "$((d + 22 * 3600))" && fail "22:00 counted inside"
-  captain_attention_window_open 22:00-06:00 "$((d + 23 * 3600))" || fail "a wrapping window missed 23:00"
-  captain_attention_window_open 22:00-06:00 "$((d + 12 * 3600))" && fail "a wrapping window held 12:00"
-  captain_attention_window_open 00:00-00:00 "$((d + 3 * 3600))" || fail "an equal window was not all day"
-  TZ=UTC-2 captain_attention_window_open 06:00-22:00 "$((d + 4 * 3600))" || fail "local time was not used"
-  TZ=UTC-2 captain_attention_window_open 06:00-22:00 "$((d + 20 * 3600))" && fail "local 22:00 counted inside"
-  local rc=0
-  captain_attention_window_open 6:00-22:00 "$d" || rc=$?
-  [ "$rc" = 2 ] || fail "a malformed window was not refused"
-  pass "the local-time window is start-inclusive, end-exclusive, and wraps midnight"
+  captain_attention_window_open "$((d + 5 * 3600 + 59 * 60))" && fail "05:59 counted inside"
+  captain_attention_window_open "$((d + 6 * 3600))" || fail "06:00 counted outside"
+  captain_attention_window_open "$((d + 21 * 3600 + 59 * 60))" || fail "21:59 counted outside"
+  captain_attention_window_open "$((d + 22 * 3600))" && fail "22:00 counted inside"
+  TZ=UTC-2 captain_attention_window_open "$((d + 4 * 3600))" || fail "local time was not used"
+  TZ=UTC-2 captain_attention_window_open "$((d + 20 * 3600))" && fail "local 22:00 counted inside"
+  pass "the 06:00-22:00 local-time window is start-inclusive and end-exclusive"
 }
 
 test_window_holds_back_until_open() {
@@ -240,31 +233,17 @@ test_failed_delivery_retries() {
   pass "a failed notification is retried after the retry window, not marked reminded"
 }
 
-test_invalid_settings() {
-  reset_case
-  local v
-  for v in 0 59 abc 0100; do
-    if FM_CAPTAIN_REMINDER_INTERVAL_SECS=$v captain_attention_reminder_tick "$T0" 2>/dev/null; then
-      fail "interval $v was accepted"
-    fi
-  done
-  for v in 6:00-22:00 06:00 25:00-26:00 06:60-22:00; do
-    if FM_CAPTAIN_REMINDER_WINDOW=$v captain_attention_reminder_tick "$T0" 2>/dev/null; then
-      fail "window $v was accepted"
-    fi
-  done
-  pass "invalid settings fail the tick"
-}
-
 test_watcher_loop() {
-  local dir="$TMP_ROOT/watcher-loop" pid i=0
+  local dir="$TMP_ROOT/watcher-loop" pid i=0 utc_hour offset
+  utc_hour=$(date -u +%H)
+  offset=$(( (12 - 10#$utc_hour + 36) % 24 - 12 ))
   mkdir -p "$dir/state" "$dir/config"
   fm_test_track_watcher_state "$dir/state"
   touch "$dir/config/captain-attention-reminders" "$dir/state/home-summary.json"
   printf 'needs-decision [at=1000] [key=api]: choose\n' > "$dir/state/worker.status"
   rm -f -- "$NOTIFY_LOG" "$HERDR_RESULT"
   FM_HOME="$dir" FM_STATE_OVERRIDE="$dir/state" FM_CONFIG_OVERRIDE="$dir/config" \
-    FM_CAPTAIN_REMINDER_WINDOW=00:00-00:00 \
+    TZ="UTC$(( -offset ))" \
     bash "$ROOT/bin/fm-watch.sh" > "$dir/out" 2> "$dir/err" &
   pid=$!
   while [ "$i" -lt 100 ] && [ "$(notifications)" = 0 ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
@@ -281,5 +260,5 @@ test_watcher_loop() {
 fm_test_run test_disabled test_classification test_pr_waits_for_done test_backlog_hold_dedupes_its_task \
   test_repeat_timing test_batching_and_concise_body test_restart_persistence \
   test_window_boundaries test_window_holds_back_until_open test_presence \
-  test_resolution_cleans_up test_failed_delivery_retries test_invalid_settings \
+  test_resolution_cleans_up test_failed_delivery_retries \
   test_watcher_loop

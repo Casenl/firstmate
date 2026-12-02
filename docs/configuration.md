@@ -1298,20 +1298,16 @@ It reminds about these items, each counted once per task:
 
 The backlog is read as the hold's current state, never as delivery proof: a pull request counts only from the task's recorded `pr=`.
 The backlog is read at most every five minutes and again just before a reminder names anything.
-An item is first reminded once it has waited one interval since it opened (its `[at=]` time, else the poll that first saw it), and again one interval after each reminder.
+An item is first reminded once it has waited two hours since it opened (its `[at=]` time, else the poll that first saw it), and again two hours after each reminder.
 All items due on one poll share one notification titled with their count, naming up to three and the number of the rest, with Herdr's request sound.
 An item that resolves is dropped on the next poll and never named again, and a later reopening starts a new schedule.
 Each item's first-seen and last-reminded times are kept in `state/.captain-attention-reminders`, so watcher restarts neither repeat a reminder early nor reset its wait.
 
-Reminders are sent only while the captain is present and the local time is inside the configured window.
+Reminders repeat every two hours and are sent only while the captain is present and the watcher's local time is from 06:00 (inclusive) to 22:00 (exclusive).
 The captain counts as present unless the away record exists; quiet mode is a present captain and still gets reminders.
 Outside the window or while away, items keep their schedule, and everything due arrives together in one notification at the next opening.
 When `herdr` is missing or the notification fails, the watcher logs it, marks nothing reminded, and retries at most every five minutes.
 
-`FM_CAPTAIN_REMINDER_INTERVAL_SECS` defaults to `7200` seconds and must be a canonical integer from `60` through nine digits.
-`FM_CAPTAIN_REMINDER_WINDOW` defaults to `06:00-22:00` in the watcher's local time zone; the start is inclusive, the end exclusive, a later start wraps past midnight, and equal times mean all day.
-Invalid settings stop the watcher with an error when the flag is present.
-Pass them in the watcher's environment, or export them in `config/watch.env` for watchers started through `bin/fm-watch-arm.sh`.
 The notification reaches the Herdr session in the watcher's own environment, so enable the flag in the home whose supervision runs inside the captain's Herdr session.
 The flag is home-local and is not inherited by secondmate homes.
 `bin/fm-watch.sh`'s `captain_attention_reminder_tick` owns the classification and schedule.

@@ -3143,16 +3143,15 @@ EOF
 # <last-reminded> and keeps only the current items, so a resolved item loses
 # its row on the next poll and is never named again, while watcher restarts
 # keep every schedule. An item is due once it has waited
-# FM_CAPTAIN_REMINDER_INTERVAL_SECS (default 7200, at least 60) since it
-# opened (its [at=] time, else first seen) and again one interval after each
-# reminder. Due items share one notification, sent only while the captain is
-# present (no away record; away_record_present, so quiet mode still reminds)
-# and the local time is inside FM_CAPTAIN_REMINDER_WINDOW (HH:MM-HH:MM, default
-# 06:00-22:00, start inclusive and end exclusive, wrapping midnight when the
-# start is later, all day when both are equal). Outside that gate the ledger
-# keeps tracking, so held-back items arrive together at the next opening. A
-# missing or failing herdr marks nothing reminded and is retried at most every
-# CAPTAIN_ATTENTION_RETRY_SECS. Invalid enabled settings fail the tick.
+# CAPTAIN_ATTENTION_INTERVAL_SECS (two hours) since it opened (its [at=] time,
+# else first seen) and again one interval after each reminder. Due items share
+# one notification, sent only while the captain is present (no away record;
+# away_record_present, so quiet mode still reminds) and the local time is from
+# 06:00 (inclusive) to 22:00 (exclusive). Outside that gate the ledger keeps
+# tracking, so held-back items arrive together at the next opening. A missing
+# or failing herdr marks nothing reminded and is retried at most every
+# CAPTAIN_ATTENTION_RETRY_SECS.
+CAPTAIN_ATTENTION_INTERVAL_SECS=7200
 CAPTAIN_ATTENTION_READ_SECS=300
 CAPTAIN_ATTENTION_READ_TIMEOUT_SECS=${CAPTAIN_ATTENTION_READ_TIMEOUT_SECS:-20}
 CAPTAIN_ATTENTION_NOTIFY_TIMEOUT_SECS=${CAPTAIN_ATTENTION_NOTIFY_TIMEOUT_SECS:-10}
@@ -3160,25 +3159,12 @@ CAPTAIN_ATTENTION_RETRY_SECS=300
 CAPTAIN_ATTENTION_HOLDS=
 CAPTAIN_ATTENTION_HOLDS_READ=0
 
-# 0 inside the window at <now>'s local time, 1 outside, 2 malformed.
-captain_attention_window_open() {  # <HH:MM-HH:MM> <now-epoch>
-  local window=$1 now=$2 start end hm s e cur
-  case "$window" in
-    [0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9]) ;;
-    *) return 2 ;;
-  esac
-  start=${window%-*}; end=${window#*-}
-  s=$((10#${start%:*} * 60 + 10#${start#*:}))
-  e=$((10#${end%:*} * 60 + 10#${end#*:}))
-  [ "$s" -lt 1440 ] && [ "$e" -le 1440 ] || return 2
-  hm=$(date -d "@$now" +%H:%M 2>/dev/null || date -r "$now" +%H:%M 2>/dev/null) || return 2
-  cur=$((10#${hm%:*} * 60 + 10#${hm#*:}))
-  [ "$s" -ne "$e" ] || return 0
-  if [ "$s" -lt "$e" ]; then
-    [ "$cur" -ge "$s" ] && [ "$cur" -lt "$e" ]
-  else
-    [ "$cur" -ge "$s" ] || [ "$cur" -lt "$e" ]
-  fi
+# 0 when <now>'s local hour is 06 through 21, 1 otherwise, 2 if unreadable.
+captain_attention_window_open() {  # <now-epoch>
+  local hour
+  hour=$(date -d "@$1" +%H 2>/dev/null || date -r "$1" +%H 2>/dev/null) || return 2
+  case "$hour" in [0-2][0-9]) ;; *) return 2 ;; esac
+  [ "$((10#$hour))" -ge 6 ] && [ "$((10#$hour))" -lt 22 ]
 }
 
 # Sets CAPTAIN_ATTENTION_HOLDS to the held captain task ids, one per line.
@@ -3290,16 +3276,12 @@ captain_attention_rows() {  # <R|D> <schedule>: that kind's rows without the tag
 }
 
 captain_attention_reminder_tick() {  # [now-epoch], for deterministic clock callers
-  local now=${1:-} interval=${FM_CAPTAIN_REMINDER_INTERVAL_SECS:-7200}
-  local window=${FM_CAPTAIN_REMINDER_WINDOW:-06:00-22:00} rc=0 today ledger old='' sched rows due
+  local now=${1:-} interval=$CAPTAIN_ATTENTION_INTERVAL_SECS rc=0 today ledger old='' sched rows due
   local items retry_file retry ids count title body tmp
   [ -e "$CONFIG/captain-attention-reminders" ] || return 0
-  case "$interval" in ''|0*|*[!0-9]*) echo 'watcher: invalid captain reminder interval' >&2; return 1 ;; esac
-  [ "${#interval}" -le 9 ] && [ "$interval" -ge 60 ] \
-    || { echo 'watcher: captain reminder interval must be 60 to 999999999 seconds' >&2; return 1; }
   [ -n "$now" ] || fm_epoch_seconds_to now
-  captain_attention_window_open "$window" "$now" || rc=$?
-  [ "$rc" -ne 2 ] || { echo 'watcher: invalid captain reminder window' >&2; return 1; }
+  captain_attention_window_open "$now" || rc=$?
+  [ "$rc" -ne 2 ] || { echo 'watcher: could not read the local time for captain reminders' >&2; return 1; }
   today=$(date -u -d "@$now" +%Y-%m-%d 2>/dev/null || date -u -r "$now" +%Y-%m-%d 2>/dev/null) || return 1
   ledger="$STATE/.captain-attention-reminders"
   if [ -e "$ledger" ] || [ -L "$ledger" ]; then
