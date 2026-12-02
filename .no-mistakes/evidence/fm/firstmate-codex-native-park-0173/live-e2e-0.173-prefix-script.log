@@ -1,0 +1,6 @@
+ok - codex codex-cli 0.173.0 still publishes the hook feature flag firstmate disables
+ok - codex codex-cli 0.173.0 accepts the requested hook disablement for a firstmate crewmate launch
+ok - codex codex-cli 0.173.0: Stop parser checked 12 isolated cases with clean wrapper JSON and bounded continuation
+ok - codex codex-cli 0.173.0: the SessionStart hook digest detects the installed Codex and renders its protocol
+not ok - codex codex-cli 0.173.0: resumed Stop park failed: AssertionError('timed out waiting for the resumed session to park again') (registration=['01a23628-d463-7ff1-b2e8-29e89e913340', '3056842'], lock=3067318)
+not ok - codex codex-cli 0.173.0: installed resumed Stop park regression failed
