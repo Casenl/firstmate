@@ -132,10 +132,12 @@ remote_pane_exports() {
 }
 
 # Provision and register the remote route from the captain-facing primary.
+fm_test_declare_secondmate_memory "$PARENT" remote ios
 FM_SECONDMATE_CHARTER='Own iOS delivery on the build Mac.' \
   FM_SECONDMATE_SCOPE='iOS implementation and Xcode validation' \
   remote_env "$ROOT/bin/fm-remote-home-seed.sh" ios remote-mac "$REMOTE_ROOT" "$REMOTE_HOME" --no-projects >/dev/null \
   || fail "remote seed did not provision the route under test"
+fm_test_drop_secondmate_memory "$PARENT"
 
 run_remote_launch() {  # <label>
   local label=$1

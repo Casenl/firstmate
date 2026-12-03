@@ -70,9 +70,11 @@ EOF
 
 phase_seed() {
   local out
+  fm_test_declare_secondmate_memory "$HOME_DIR" local design
   out=$(PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_DIR" \
     "$ROOT/bin/fm-home-seed.sh" design "$SUB" alpha beta gamma) \
     || fail "seed failed"
+  fm_test_drop_secondmate_memory "$HOME_DIR"
   SUB_ABS=$(cd "$SUB" && pwd -P)
 
   assert_contains "$out" "home=$SUB_ABS" "seed did not report the subhome"

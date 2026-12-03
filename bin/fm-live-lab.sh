@@ -35,6 +35,13 @@
 #                    on Pi; none leaves the file absent; off writes the
 #                    inherited supervision-host-off opt-out instead, so the
 #                    mate spawn inherits it).
+#                    --mate also declares the mate's memory posture disabled
+#                    in config/secondmate-memory before seeding it, and denies
+#                    the operator's Hindsight MCP servers and plugins in the
+#                    mate home's .claude/settings.local.json after seeding.
+#   hindsight/       coding-agent.json switching the Hindsight runtime off;
+#                    every lab process reads it through HINDSIGHT_CONFIG, so
+#                    no lab agent recalls or retains memory.
 #   tmux server      private, through the lab home's bin/fm-lab-home.sh
 #                    tmux-dir, with no user tmux config (its plugins never run
 #                    in a lab), started from an empty environment so no inherited
@@ -195,7 +202,8 @@ lab_kill_server() {
 lab_env_base() {
   printf '%s\n' "HOME=$HOME" "USER=${USER:-$(id -un)}" "LOGNAME=${USER:-$(id -un)}" \
     "PATH=$PATH" "SHELL=${SHELL:-/bin/zsh}" "TERM=xterm-256color" "LANG=${LANG:-en_US.UTF-8}" \
-    "TMUX_TMPDIR=$TMUX_DIR" "TREEHOUSE_ROOT=$ROOT/treehouse" "FM_BACKEND=tmux" "DISABLE_AUTOUPDATER=1"
+    "TMUX_TMPDIR=$TMUX_DIR" "TREEHOUSE_ROOT=$ROOT/treehouse" "FM_BACKEND=tmux" "DISABLE_AUTOUPDATER=1" \
+    "HINDSIGHT_CONFIG=$ROOT/hindsight/coding-agent.json"
   [ -z "${CLAUDE_DIR:-}" ] || printf '%s\n' "CLAUDE_CONFIG_DIR=$CLAUDE_DIR"
 }
 
@@ -472,11 +480,36 @@ PY
     --mode local-only --yolo on --harness claude --model sonnet --effort low)
 }
 
+# deny_mate_hindsight_mcp: deny every Hindsight MCP server and plugin the
+# operator's Claude account would give the lab mate, in the mate home's own
+# gitignored .claude/settings.local.json, so its disabled declaration holds
+# without touching the operator's files.
+deny_mate_hindsight_mcp() {
+  local names
+  names=$(lab_run node "$LAB/bin/fm-secondmate-memory-probe.mjs" mcp-names "$ROOT/mate" claude) || return 1
+  mkdir -p "$ROOT/mate/.claude" || return 1
+  printf '%s\n' "$names" | lab_run node -e '
+const fs = require("fs");
+const settings = { permissions: { deny: [] }, enabledPlugins: {} };
+for (const line of fs.readFileSync(0, "utf8").split("\n")) {
+  const space = line.indexOf(" ");
+  if (space < 0) continue;
+  const name = line.slice(space + 1);
+  if (line.startsWith("plugin ")) settings.enabledPlugins[name] = false;
+  else settings.permissions.deny.push("mcp__" + name);
+}
+fs.writeFileSync(process.argv[1], JSON.stringify(settings, null, 2) + "\n");
+' "$ROOT/mate/.claude/settings.local.json"
+}
+
 spawn_mate() {
   local charter='Provide an idle live-validation lab second mate. When explicitly steered for a synthetic test, report only honest local lab outcomes; do not claim external PR activity, merge, or retire yourself.'
+  mkdir -p "$LAB/config" || return 1
+  printf '%s posture=disabled bank=none harnesses=none placement=local\n' "$MATE_ID" >>"$LAB/config/secondmate-memory" || return 1
   (cd "$LAB" && lab_run FM_HOME="$LAB" FM_SECONDMATE_CHARTER="$charter" \
     FM_SECONDMATE_SCOPE='second-mate live validation synthetic status relay' \
     "$LAB/bin/fm-home-seed.sh" "$MATE_ID" "$ROOT/mate" --no-projects) || return 1
+  deny_mate_hindsight_mcp || return 1
   (cd "$LAB" && lab_run FM_HOME="$LAB" "$LAB/bin/fm-spawn.sh" "$MATE_ID" --secondmate)
 }
 
@@ -554,7 +587,8 @@ cmd_up() {
   git -C "$LAB" fetch -q "$source" "$ref" || die "cannot fetch $ref from $source"
   git -C "$LAB" checkout -q -f -B main FETCH_HEAD || die "cannot check out $ref"
   git -C "$LAB" config user.name lab && git -C "$LAB" config user.email lab@example.invalid
-  mkdir -p "$LAB/state" "$LAB/data" "$LAB/config" "$LAB/projects" "$ROOT/treehouse"
+  mkdir -p "$LAB/state" "$LAB/data" "$LAB/config" "$LAB/projects" "$ROOT/treehouse" "$ROOT/hindsight"
+  printf '{"disabled":true}\n' > "$ROOT/hindsight/coding-agent.json"
   printf 'tmux\n' > "$LAB/config/backend"
   printf 'claude\n' > "$LAB/config/crew-harness"
   printf 'claude sonnet low\n' > "$LAB/config/secondmate-harness"

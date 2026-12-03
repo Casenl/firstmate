@@ -13,6 +13,19 @@ mkdir -p "$HOME/.pi/agent" "$HOME/.treehouse" "$TMP_ROOT/source/bin" "$TMP_ROOT/
 printf '{}\n' > "$HOME/.pi/agent/trust.json"
 unset CLAUDE_CONFIG_DIR TMUX
 
+# The operator account is Hindsight-enabled: the native runtime with Claude
+# hooks, a runtime config that gives every directory memory, and a user-scope
+# Hindsight MCP server holding a token.
+TOKEN=fm-lab-secret-token-51c2
+mkdir -p "$HOME/.hindsight/coding-agents/dist" "$HOME/.claude"
+printf '{"name":"@vectorize-io/hindsight-coding-agents","version":"0.9.1"}\n' > "$HOME/.hindsight/coding-agents/package.json"
+for f in claude-hook.js claude-sessionstart-hook.js claude-stop-hook.js; do printf '// stand-in\n' > "$HOME/.hindsight/coding-agents/dist/$f"; done
+hook() { printf '[{"hooks":[{"type":"command","command":"node %s/.hindsight/coding-agents/dist/%s"}]}]' "$HOME" "$1"; }
+printf '{"hooks":{"SessionStart":%s,"UserPromptSubmit":%s,"Stop":%s}}\n' \
+  "$(hook claude-sessionstart-hook.js)" "$(hook claude-hook.js)" "$(hook claude-stop-hook.js)" > "$HOME/.claude/settings.json"
+printf '{"serverMode":"self-hosted","apiUrl":"http://127.0.0.1:1","apiToken":"%s"}\n' "$TOKEN" > "$HOME/.hindsight/coding-agent.json"
+printf '{"mcpServers":{"personal":{"type":"http","url":"https://hindsight.example.invalid/mcp","headers":{"Authorization":"Bearer %s"}}}}\n' "$TOKEN" > "$HOME/.claude.json"
+
 # A source checkout with a stubbed mate launch: it creates the same observable
 # mate window/lock and opt-out material, without contacting a model.
 cp -R "$ROOT/bin/." "$TMP_ROOT/source/bin/"
@@ -27,6 +40,7 @@ fi
 SH
 cat > "$TMP_ROOT/source/bin/fm-spawn.sh" <<'SH'
 #!/usr/bin/env bash
+"$FM_HOME/bin/fm-secondmate-memory.sh" gate "$1" claude "$FM_HOME/../mate" >"$FM_HOME/../gate.out" 2>&1 || exit 1
 # The lab's explicit socket, never TMUX_TMPDIR alone, which falls back to the
 # user's default server when its directory is missing.
 lab_tmux() { tmux -S "${TMUX_TMPDIR:?}/tmux-$(id -u)/default" "$@"; }
@@ -70,5 +84,19 @@ for mode in off on; do
   else
     assert_absent "$lab/mate/config/supervision-host-off" "on mate has no opt-out"
   fi
+  # The real launch gate passed the declared disabled mate only because the
+  # lab's runtime opt-out and the mate home's MCP deny are in place.
+  mate_id=$(sed -n 's/^mate_id=//p' "$lab/.fm-live-lab")
+  assert_grep "$mate_id posture=disabled " "$lab/home/config/secondmate-memory" "lab mate is not declared disabled"
+  gate() { env -u TMUX FM_HOME="$lab/home" "$lab/home/bin/fm-secondmate-memory.sh" gate "$mate_id" claude "$lab/mate" 2>&1; }
+  out=$(HINDSIGHT_CONFIG="$lab/hindsight/coding-agent.json" gate) || fail "gate refused the lab mate with the lab opt-out and deny: $out"
+  out=$(gate) && fail "gate passed the lab mate under the operator's runtime config"
+  assert_contains "$out" 'fail inert claude:' "operator runtime config not refused"
+  mv "$lab/mate/.claude/settings.local.json" "$lab/mate-settings.json"
+  out=$(HINDSIGHT_CONFIG="$lab/hindsight/coding-agent.json" gate) && fail "gate passed the lab mate without its MCP deny"
+  assert_contains "$out" 'fail mcp claude: Hindsight MCP server personal' "operator MCP server not refused"
+  assert_not_contains "$out" "$TOKEN" "gate printed the token"
+  assert_not_contains "$out" 'example.invalid' "gate printed the server url"
+  mv "$lab/mate-settings.json" "$lab/mate/.claude/settings.local.json"
   pass "up --mate with supervision host $mode reaches readiness"
 done

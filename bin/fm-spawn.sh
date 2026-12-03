@@ -350,6 +350,9 @@
 #   Before a secondmate launch, the home is fast-forwarded to the primary's
 #   default-branch commit when safe: directly for a local home, or through the
 #   configured host for a remote home. Skipped syncs warn and launch unchanged.
+#   Every secondmate launch this home owns, local or remote, first passes
+#   bin/fm-secondmate-memory.sh gate, whose header owns the declared Hindsight
+#   memory posture check, its refusal, and the HINDSIGHT_DIAG_FILE launch marker.
 #   Ship/scout spawns refuse to launch unless the resolved task path is a real
 #   git worktree root distinct from both the spawning project and its repository's
 #   primary checkout, including when the spawning project is a linked worktree.
@@ -1530,6 +1533,21 @@ spawn_remote_secondmate() {
     fi
     [ -z "$FM_REMOTE_READINESS_OUT" ] || printf '%s\n' "$FM_REMOTE_READINESS_OUT" >&2
     [ "$rc" -ne 255 ] || return 255
+    return 1
+  fi
+  # Declared Hindsight memory posture, checked on the host before anything is
+  # transferred (bin/fm-secondmate-memory.sh gate); an undeclared route makes
+  # no extra SSH call and launches as before after a migration warning.
+  rc=0
+  FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
+    "$SCRIPT_DIR/fm-secondmate-memory.sh" gate "$id" "$harness" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    fm_lock_release "$registry_lock" || true
+    fm_lock_release "$SPAWN_TASK_LOCK" || true
+    if [ "$rc" -eq 255 ]; then
+      echo "error: remote secondmate $id memory posture could not be confirmed; preserved route $host:$home" >&2
+      return 255
+    fi
     return 1
   fi
   # Pre-launch sync, the remote twin of the local-HEAD sync below: this home
@@ -4239,6 +4257,16 @@ if [ "$KIND" = secondmate ]; then
     echo "error: could not create secondmate state directory for $PROJ_ABS" >&2
     exit 1
   }
+  # Declared Hindsight memory posture (bin/fm-secondmate-memory.sh gate): an
+  # undeclared secondmate launches as before after a migration warning; a
+  # declared one refuses unless its host matches the declaration. The parent of
+  # a remote launch already ran this gate, so the host-local leg skips it with
+  # the other parent-owned convergence legs.
+  if [ "${FM_SKIP_SECONDMATE_INHERIT:-0}" != 1 ]; then
+    FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
+      "$SCRIPT_DIR/fm-secondmate-memory.sh" gate "$ID" "$HARNESS" "$PROJ_ABS" || exit 1
+  fi
+  SM_MEMORY_MARK="$PROJ_ABS/state/hindsight-memory/declaration"
   if [ "${FM_SKIP_SECONDMATE_INHERIT:-0}" != 1 ]; then
     CONFIG_INHERIT_LOCK=$(fm_config_inherit_lock_path "$PROJ_ABS") || {
       echo "error: could not resolve secondmate inheritance lock for $PROJ_ABS" >&2
@@ -7794,6 +7822,12 @@ if [ "$KIND" = secondmate ]; then
   # Reuse the single frozen decision from the carrier resolution above so the
   # injected carrier and this on/off snapshot are guaranteed to agree.
   LAUNCH="FM_ROOT_OVERRIDE= FM_STATE_OVERRIDE= FM_DATA_OVERRIDE= FM_PROJECTS_OVERRIDE= FM_CONFIG_OVERRIDE= FM_PUBLIC_FOLLOWUP_PRIMARY_HOME=$sq_primary_home FM_HOME=$sq_home FM_TRACE_CONTEXT=$SPAWN_TRACE_EFFECTIVE FM_SUPERVISION_MODEL=$supervision_model $LAUNCH"
+  # A home whose declared memory posture passed its gate records the native
+  # runtime's diagnostic events in its own file, so
+  # bin/fm-secondmate-memory.sh verify can attribute them to this secondmate.
+  if [ -f "${SM_MEMORY_MARK:-}" ] && [ ! -L "${SM_MEMORY_MARK:-}" ]; then
+    LAUNCH="HINDSIGHT_DIAG_FILE=$(shell_quote "$PROJ_ABS/state/hindsight-memory/diag.jsonl") $LAUNCH"
+  fi
 else
   # A ship or scout works for the active home itself.
   LAUNCH="export FM_HOME=$(shell_quote "$FM_HOME"); $LAUNCH"
@@ -7956,6 +7990,9 @@ if [ "$BACKEND" = t3code ]; then
   fi
   if [ -n "$SPAWN_TRACEPARENT" ] && spawn_record_traceparent; then
     T3CODE_ENV+=("TRACEPARENT=$SPAWN_TRACEPARENT")
+  fi
+  if [ "$KIND" = secondmate ] && [ -f "${SM_MEMORY_MARK:-}" ] && [ ! -L "${SM_MEMORY_MARK:-}" ]; then
+    T3CODE_ENV+=("HINDSIGHT_DIAG_FILE=$PROJ_ABS/state/hindsight-memory/diag.jsonl")
   fi
   if [ "$KIND" = secondmate ]; then
     # The secondmate launch prefix above, value for value, plus the supervisor

@@ -251,6 +251,7 @@ tests/fm-secondmate-busy-contract-live-e2e.test.sh	6458
 tests/fm-secondmate-harness.test.sh	254330
 tests/fm-secondmate-lifecycle-e2e.test.sh	16339
 tests/fm-secondmate-liveness.test.sh	52987
+tests/fm-secondmate-memory.test.sh	10328
 tests/fm-secondmate-reconcile.test.sh	75236
 tests/fm-secondmate-restart.test.sh	83916
 tests/fm-secondmate-safety.test.sh	100010
