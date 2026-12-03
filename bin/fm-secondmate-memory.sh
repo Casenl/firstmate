@@ -30,7 +30,8 @@
 #              host (locally, or through fm-on.sh for a remote route): the
 #              native runtime, the declared harnesses' hooks in that harness's
 #              user settings, the runtime's effective configuration for the
-#              home (opt-in, exact bank, retainSessions, writeTools, token
+#              home (opt-in, exact bank, retainSessions, writeTools,
+#              autoSeed and manageBankConfig for recall-only, token
 #              presence), for recall-only and disabled that no Hindsight MCP
 #              server or plugin the harness would load stays available, and,
 #              unless --offline, a /v1/version reachability probe. It also

@@ -27,7 +27,7 @@ For a memory-using secondmate, the host needs:
 - the runtime under `~/.hindsight/coding-agents` and `node` on the agent's `PATH`;
 - the runtime's `SessionStart` and `UserPromptSubmit` hooks, plus its `Stop` hook for `recall-and-retain`, in each declared harness's user settings: `settings.json` in the Claude configuration directory the secondmate launches with (its account pin, else `CLAUDE_CONFIG_DIR`, else `~/.claude`), and `hooks.json` in `CODEX_HOME` (default `~/.codex`) for Codex;
 - an entry in the runtime's `mapPathToBank` mapping the secondmate home to its declared bank, which both opts the home in and pins the exact bank;
-- for `recall-only`, `retainSessions: false` and `writeTools: false` for that home, for example in a `paths` section keyed by the home or a `banks` section for its bank;
+- for `recall-only`, `retainSessions: false`, `writeTools: false`, `autoSeed: false`, and `manageBankConfig: false` for that home, so the runtime neither writes sessions back nor seeds git history and pages into the bank or imports its configuration, for example in a `paths` section keyed by the home or a `banks` section for its bank;
 - for `recall-only` and `disabled`, no Hindsight MCP server or plugin left available to the harness in that home, because such a server exposes its own retain tool outside the runtime hooks;
 - a token for the server, unless the runtime uses its local daemon.
 
@@ -61,7 +61,7 @@ A new secondmate cannot be seeded, locally or remotely, until it has a line, eve
 
 ## Check a secondmate
 
-`bin/fm-secondmate-memory.sh check <id>` runs on the secondmate's own host and checks the runtime, the declared harnesses' hooks, the runtime's effective settings for the home (opt-in, exact bank, `retainSessions`, `writeTools`, token presence), and the server's reachability.
+`bin/fm-secondmate-memory.sh check <id>` runs on the secondmate's own host and checks the runtime, the declared harnesses' hooks, the runtime's effective settings for the home (opt-in, exact bank, `retainSessions`, `writeTools`, and for `recall-only` `autoSeed` and `manageBankConfig`, token presence), and the server's reachability.
 A `recall-only` or `disabled` secondmate also fails while a Hindsight MCP server or plugin stays available to it: every declared harness for `recall-only`, and the harness the secondmate runs for `disabled`.
 A `disabled` secondmate passes only when the runtime would stay inert for its home.
 The check needs `node` on the host for every posture.
@@ -83,7 +83,7 @@ It reads only that secondmate's runtime diagnostic log and prints counts, never 
 It passes when:
 
 - `recall-and-retain` shows a session on the declared bank, a recall injection, and at least one successful retain;
-- `recall-only` shows a session on the declared bank, a recall injection, and no retain;
+- `recall-only` shows a session on the declared bank, a recall injection, and no retain or seeding (`seed_started`, `survey_refresh`, `deepen_*`);
 - `disabled` shows no memory events at all.
 
 Any event naming another bank fails the verification.

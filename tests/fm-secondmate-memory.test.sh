@@ -26,6 +26,10 @@ while IFS= read -r var; do unset "$var"; done < <(compgen -e | grep '^HINDSIGHT_
 unset CLAUDE_CONFIG_DIR CODEX_HOME
 
 TOKEN=fm-test-secret-token-7f3a91
+# The runtime settings a recall-only home needs (runtime 0.9.1 defaults each to
+# true): no session write-back, no write tools, no git/page seeding, and no
+# bank-configuration import.
+RECALL_ONLY='{"retainSessions":false,"writeTools":false,"autoSeed":false,"manageBankConfig":false}'
 SERVER_PID=
 cleanup_server() { [ -z "$SERVER_PID" ] || kill "$SERVER_PID" 2>/dev/null || true; }
 # fm-spawn stages each launch under /tmp/fm-<id>, outside the fixture world.
@@ -209,10 +213,19 @@ test_recall_only_enforced() {
   out=$(mem "$w" gate mate claude "$w/m" 2>&1) && fail "gate launched a retaining recall-only secondmate"
   assert_contains "$out" 'launch refused' "gate refusal not stated"
   assert_absent "$w/m/state/hindsight-memory/declaration" "refused gate wrote a marker"
-  # Turning both off for this one home through a path override passes, while
-  # an environment fallback cannot override the file.
+  # Retain and write tools off is not enough while the runtime 0.9.1 defaults
+  # (autoSeed and manageBankConfig true) still seed git history and pages into
+  # the bank and import its configuration at session start.
   ready_host "$w" ",\"paths\":{\"$w/m\":{\"retainSessions\":false,\"writeTools\":false}}"
+  out=$(mem "$w" check mate --offline) && fail "recall-only passed while the runtime would seed and configure its bank"
+  assert_contains "$out" 'needs autoSeed:false' "auto-seed not refused"
+  assert_contains "$out" 'needs manageBankConfig:false' "bank configuration import not refused"
+  # Turning all four off for this one home through a path override passes,
+  # while an environment fallback cannot override the file.
+  ready_host "$w" ",\"paths\":{\"$w/m\":$RECALL_ONLY}"
   out=$(mem "$w" check mate --offline) || fail "path override did not satisfy recall-only: $out"
+  assert_contains "$out" 'ok seed claude: autoSeed:false' "auto-seed off not reported"
+  assert_contains "$out" 'ok bank-config claude: manageBankConfig:false' "bank config off not reported"
   assert_contains "$out" 'ok retain claude: retainSessions:false' "retain off not reported"
   assert_contains "$out" 'ok write-tools claude: writeTools:false' "write tools off not reported"
   ready_host "$w" ",\"retainSessions\":true"
@@ -220,9 +233,9 @@ test_recall_only_enforced() {
     && fail "environment fallback outranked the file"
   assert_contains "$out" 'needs retainSessions:false' "file layer was not authoritative"
   # A bank section can also switch retain off for the declared bank.
-  ready_host "$w" ",\"banks\":{\"bank-good\":{\"retainSessions\":false,\"writeTools\":false}}"
+  ready_host "$w" ",\"banks\":{\"bank-good\":$RECALL_ONLY}"
   mem "$w" check mate --offline >/dev/null || fail "bank section did not satisfy recall-only"
-  pass "a recall-only secondmate must have retainSessions:false and no write tools"
+  pass "a recall-only secondmate must have retainSessions:false, no write tools, and no seeding or bank configuration"
 }
 
 test_disabled_is_inert() {
@@ -353,7 +366,7 @@ test_verify_events() {
     "{\"ts\":\"2026-12-03T10:00:09Z\",\"harness\":\"claude-code\",\"event\":\"retain_ok\",$s}"
   out=$(mem "$w" verify mate) && fail "verify accepted a foreign bank"
   assert_contains "$out" 'name a bank other than bank-good' "foreign bank not named"
-  ready_host "$w" ",\"retainSessions\":false,\"writeTools\":false"
+  ready_host "$w" ",${RECALL_ONLY:1:-1}"
   declare_mate "$w" 'mate posture=recall-only bank=bank-good harnesses=claude placement=local'
   write_events "$w" \
     '{"ts":"2026-12-03T10:00:00Z","harness":"claude-code","event":"session_start","bank":"bank-good"}' \
@@ -363,6 +376,16 @@ test_verify_events() {
   printf '%s\n' "{\"ts\":\"2026-12-03T10:00:10Z\",\"harness\":\"claude-code\",\"event\":\"retain_ok\",$s}" >>"$w/m/state/hindsight-memory/diag.jsonl"
   out=$(mem "$w" verify mate) && fail "recall-only accepted a retain"
   assert_contains "$out" 'retains recorded for a recall-only secondmate' "retain under recall-only not named"
+  # Runtime seeding writes git history and pages into the bank; recall-only
+  # must not own the bank that way either.
+  write_events "$w" \
+    '{"ts":"2026-12-03T10:00:00Z","harness":"claude-code","event":"seed_started","bank":"bank-good"}' \
+    '{"ts":"2026-12-03T10:00:00Z","harness":"claude-code","event":"session_start","bank":"bank-good"}' \
+    "{\"ts\":\"2026-12-03T10:00:01Z\",\"harness\":\"claude-code\",\"event\":\"inject_recall\",\"count\":1,$q}" \
+    '{"ts":"2026-12-03T10:00:02Z","harness":"claude-code","event":"deepen_started","bank":"bank-good"}'
+  out=$(mem "$w" verify mate) && fail "recall-only accepted runtime seeding"
+  assert_contains "$out" 'seed=2' "seed events not counted"
+  assert_contains "$out" 'seed or deepen writes recorded for a recall-only secondmate' "seeding under recall-only not named"
   declare_mate "$w" 'mate posture=disabled bank=none harnesses=none placement=local'
   out=$(mem "$w" verify mate) && fail "disabled accepted memory events"
   assert_contains "$out" 'memory events recorded for a disabled secondmate' "active disabled mate not named"
@@ -413,7 +436,7 @@ test_remote_route() {
   printf '%s\n' "$w/pinned-claude" >"$w/m/config/claude-account"
   register_hooks "$w/ru" claude
   mv "$w/ru/.claude/settings.json" "$w/pinned-claude/settings.json"
-  write_config "$w/ru" "{\"serverMode\":\"self-hosted\",\"apiUrl\":\"http://127.0.0.1:1\",\"apiToken\":\"$TOKEN\",\"optInOnly\":true,\"resolveWorktrees\":false,\"mapPathToBank\":{\"$w/m\":\"bank-good\"},\"retainSessions\":false,\"writeTools\":false}"
+  write_config "$w/ru" "{\"serverMode\":\"self-hosted\",\"apiUrl\":\"http://127.0.0.1:1\",\"apiToken\":\"$TOKEN\",\"optInOnly\":true,\"resolveWorktrees\":false,\"mapPathToBank\":{\"$w/m\":\"bank-good\"},${RECALL_ONLY:1:-1}}"
   declare_mate "$w" 'rmate posture=recall-only bank=bank-good harnesses=claude placement=remote'
   out=$(rmem "$w" check rmate --offline) || fail "remote recall-only check failed: $out"
   assert_contains "$out" "registered in $w/pinned-claude/settings.json" "the home's own account pin was not used"
@@ -437,7 +460,7 @@ test_remote_route() {
   assert_contains "$out" 'routes it as remote' "placement contradiction not named"
   # The host's own MCP configuration decides, never the primary's.
   declare_mate "$w" 'rmate posture=recall-only bank=bank-good harnesses=claude placement=remote'
-  write_config "$w/ru" "{\"serverMode\":\"self-hosted\",\"apiUrl\":\"http://127.0.0.1:1\",\"apiToken\":\"$TOKEN\",\"optInOnly\":true,\"resolveWorktrees\":false,\"mapPathToBank\":{\"$w/m\":\"bank-good\"},\"retainSessions\":false,\"writeTools\":false}"
+  write_config "$w/ru" "{\"serverMode\":\"self-hosted\",\"apiUrl\":\"http://127.0.0.1:1\",\"apiToken\":\"$TOKEN\",\"optInOnly\":true,\"resolveWorktrees\":false,\"mapPathToBank\":{\"$w/m\":\"bank-good\"},${RECALL_ONLY:1:-1}}"
   claude_state "$w/u" "{\"mcpServers\":{\"hindsight\":$HS_SERVER}}"
   rmem "$w" check rmate --offline >/dev/null || fail "the primary's MCP server refused a remote secondmate"
   claude_state "$w/pinned-claude" "{\"mcpServers\":{\"hindsight\":$HS_SERVER}}"
@@ -488,7 +511,7 @@ HS_SERVER='{"type":"http","url":"https://hindsight.example.invalid/mcp/personal"
 test_recall_only_refuses_hindsight_mcp() {
   local w out
   w=$(new_world mcp)
-  ready_host "$w" ",\"retainSessions\":false,\"writeTools\":false"
+  ready_host "$w" ",${RECALL_ONLY:1:-1}"
   declare_mate "$w" 'mate posture=recall-only bank=bank-good harnesses=claude,codex placement=local'
   mem "$w" check mate --offline >/dev/null || fail "a recall-only host with no MCP servers failed"
   # A user-scope Hindsight server shared with the primary keeps a retain tool.

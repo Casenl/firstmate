@@ -74,8 +74,10 @@ const ENV_KEYS = {
   disabled: "HINDSIGHT_DISABLED",
   retainSessions: "HINDSIGHT_RETAIN_SESSIONS",
   writeTools: "HINDSIGHT_WRITE_TOOLS",
+  autoSeed: "HINDSIGHT_AUTO_SEED",
+  manageBankConfig: "HINDSIGHT_MANAGE_BANK_CONFIG",
 };
-const ENV_BOOLEANS = new Set(["dynamicBankId", "resolveWorktrees", "optInOnly", "disabled", "retainSessions", "writeTools"]);
+const ENV_BOOLEANS = new Set(["dynamicBankId", "resolveWorktrees", "optInOnly", "disabled", "retainSessions", "writeTools", "autoSeed", "manageBankConfig"]);
 // Fields a paths.<prefix> or banks.<id> section may not change, as in the runtime.
 const OVERRIDE_EXCLUDED = ["bankId", "bankIdTemplate", "mapPathToBank", "dynamicBankId", "resolveWorktrees", "optInOnly", "optInPaths", "harness", "keepToolInputs", "banks", "paths"];
 
@@ -130,6 +132,8 @@ function resolveFields(raw) {
     disabled: raw.disabled ?? false,
     retainSessions: raw.retainSessions ?? true,
     writeTools: raw.writeTools !== false,
+    autoSeed: raw.autoSeed ?? true,
+    manageBankConfig: raw.manageBankConfig ?? true,
   };
 }
 function applyPatch(cfg, section) {
@@ -469,6 +473,12 @@ async function checkConfig(args) {
       else ok("retain " + h, "retainSessions:false");
       if (eff.cfg.writeTools) fail("write-tools " + h, "writeTools is not false for " + home + "; a recall-only secondmate must not get write tools");
       else ok("write-tools " + h, "writeTools:false");
+      // Session start otherwise seeds git history and pages into the bank and
+      // imports the runtime's bank configuration: owning the bank, not recalling.
+      if (eff.cfg.autoSeed) fail("seed " + h, "autoSeed is true for " + home + "; a recall-only secondmate needs autoSeed:false so the runtime seeds no git history or pages into its bank");
+      else ok("seed " + h, "autoSeed:false");
+      if (eff.cfg.manageBankConfig) fail("bank-config " + h, "manageBankConfig is true for " + home + "; a recall-only secondmate needs manageBankConfig:false so the runtime imports no bank configuration");
+      else ok("bank-config " + h, "manageBankConfig:false");
     } else if (!eff.cfg.retainSessions) fail("retain " + h, "retainSessions is false for " + home + "; recall-and-retain needs it on");
     else ok("retain " + h, "retainSessions:true");
     if (eff.cfg.serverMode !== "daemon" && !eff.cfg.apiToken) fail("token " + h, "no apiToken configured for " + eff.cfg.apiUrl);
@@ -481,6 +491,8 @@ async function checkConfig(args) {
 }
 
 const INJECTION = new Set(["inject_recall", "inject_pages", "reflect_ok"]);
+// The runtime's git-history, survey, and page seeding into the bank.
+const SEEDING = new Set(["seed_started", "survey_refresh", "deepen_started", "deepen_done"]);
 function checkEvents(args) {
   const [path, posture, bank, ...rest] = args;
   if (!path || !posture || !bank) usage("events needs <diag-file> <posture> <bank|none>");
@@ -499,7 +511,7 @@ function checkEvents(args) {
       finish();
     }
   }
-  const counts = { sessions: 0, ownBank: 0, otherBank: 0, injection: 0, retainOk: 0, retainDisabled: 0, failures: 0, total: 0 };
+  const counts = { sessions: 0, ownBank: 0, otherBank: 0, injection: 0, retainOk: 0, retainDisabled: 0, seed: 0, failures: 0, total: 0 };
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let d;
@@ -519,12 +531,13 @@ function checkEvents(args) {
     if (INJECTION.has(event)) counts.injection++;
     if (event === "retain_ok") counts.retainOk++;
     if (event === "retain_disabled") counts.retainDisabled++;
+    if (SEEDING.has(event)) counts.seed++;
     if (event.endsWith("_failed")) counts.failures++;
   }
   ok(
     "events",
     "total=" + counts.total + " session_start=" + counts.sessions + " declared_bank=" + counts.ownBank + " other_bank=" + counts.otherBank +
-      " injection=" + counts.injection + " retain_ok=" + counts.retainOk + " retain_disabled=" + counts.retainDisabled + " failures=" + counts.failures,
+      " injection=" + counts.injection + " retain_ok=" + counts.retainOk + " retain_disabled=" + counts.retainDisabled + " seed=" + counts.seed + " failures=" + counts.failures,
   );
   if (posture === "disabled") {
     if (counts.total) fail("inert", counts.total + " memory events recorded for a disabled secondmate");
@@ -536,6 +549,7 @@ function checkEvents(args) {
   if (!counts.injection) fail("injection", "no recall injection recorded yet");
   if (posture === "recall-and-retain" && !counts.retainOk) fail("retain", "no successful retain recorded yet; finish one turn so the Stop hook runs");
   if (posture === "recall-only" && counts.retainOk) fail("retain", counts.retainOk + " retains recorded for a recall-only secondmate");
+  if (posture === "recall-only" && counts.seed) fail("seed", counts.seed + " seed or deepen writes recorded for a recall-only secondmate");
   finish();
 }
 
