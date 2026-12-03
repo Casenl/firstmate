@@ -1564,7 +1564,7 @@ Each non-comment line declares one secondmate with four required `key=value` fie
 
 | Field | Meaning |
 | --- | --- |
-| `posture` | `disabled` keeps the runtime inert for the home; `recall-only` injects recalled memories but never writes the secondmate's sessions and exposes no write tools; `recall-and-retain` also writes each session back to the bank. |
+| `posture` | `disabled` keeps the runtime inert for the home; `recall-only` injects recalled memories but never writes the secondmate's sessions, seeds the bank, or exposes write tools; `recall-and-retain` also writes each session back to the bank. |
 | `bank` | The one exact Hindsight bank id the home must resolve to, or `none` for a disabled posture. |
 | `harnesses` | The harnesses whose hooks must be wired for this secondmate, or `none` for a disabled posture; the secondmate's resolved harness must be one of them. |
 | `placement` | `local` or `remote`, which must match the secondmate's route in `data/secondmates.md`. |
