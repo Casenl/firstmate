@@ -1146,7 +1146,7 @@ fm_meta_last_target_fields() {  # <meta-file>
 fm_backend_meta_index_build() {  # <state-dir>
   local state=$1 meta tab=$'\t'
   FM_BACKEND_META_INDEX=()
-  # The stamp predates the scan, so any meta written after it reads as newer.
+  # The stamp predates the scan, so any meta written after it is not older.
   [ -z "$FM_BACKEND_META_INDEX_STAMP" ] || rm -f "$FM_BACKEND_META_INDEX_STAMP"
   FM_BACKEND_META_INDEX_STAMP=$(mktemp "${TMPDIR:-/tmp}/fm-meta-index.XXXXXX" 2>/dev/null) || FM_BACKEND_META_INDEX_STAMP=''
   for meta in "$state"/*.meta; do
@@ -1200,7 +1200,9 @@ fm_backend_meta_index_lookup() {  # <target> <state-dir> [any]
   [ -n "$FM_BACKEND_META_INDEX_STAMP" ] || return 1
   for entry in "$state"/*.meta; do
     [ "$entry" != "$meta" ] || break
-    [ ! "$entry" -nt "$FM_BACKEND_META_INDEX_STAMP" ] || return 1
+    # Strictly older only: the filesystem clock is coarse, so a meta written
+    # just after the build can share the stamp's mtime.
+    [ "$entry" -ot "$FM_BACKEND_META_INDEX_STAMP" ] || return 1
   done
   fm_meta_last_target_fields "$meta" || return 1
   [ "$FM_META_LAST_WINDOW" = "$target" ] || [ "$FM_META_LAST_TERMINAL" = "$target" ] \

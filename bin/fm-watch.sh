@@ -3116,6 +3116,223 @@ EOF
   fi
 }
 
+# Opt-in captain attention reminders (config/captain-attention-reminders): a
+# token-free, captain-facing repeat of what already waits on the captain,
+# delivered as a native Herdr notification with request sound. It never queues
+# a wake or starts a model turn, and a poll with nothing due stays silent.
+# Items, one stable identity each, deduplicated per task (a backlog captain
+# hold covers its task's other items):
+#   hold:<task>                  a backlog row held for the captain (hold kind
+#                                captain, not Done), undated or on or past its
+#                                --until date (00:00 UTC); the board is the
+#                                hold's state, read at most every
+#                                CAPTAIN_ATTENTION_READ_SECS and again just
+#                                before a reminder names anything
+#   decision:<task>:<key>:<at>   a still-open needs-decision or blocked record
+#                                in this home's status logs, keyed or keyless,
+#                                including a worker's credential blocker and a
+#                                child home's relayed captain-hold- key; a
+#                                declared paused: wait and an [until=] date not
+#                                yet reached are exempt
+#   review:<task>:<url>          a recorded pr= on a yolo-off ship whose newest
+#                                crew line is done and whose merge the merge
+#                                poll has not observed or retired
+#   review:<task>:local          a yolo-off local-only ship whose newest crew
+#                                line is done, so its branch waits to land
+# STATE/.captain-attention-reminders stores <id> TAB <first-seen> TAB
+# <last-reminded> and keeps only the current items, so a resolved item loses
+# its row on the next poll and is never named again, while watcher restarts
+# keep every schedule. An item is due once it has waited
+# CAPTAIN_ATTENTION_INTERVAL_SECS (two hours) since it opened (its [at=] time,
+# else first seen) and again one interval after each reminder. Due items share
+# one notification, sent only while the captain is present (no away record;
+# away_record_present, so quiet mode still reminds) and the local time is from
+# 06:00 (inclusive) to 22:00 (exclusive). Outside that gate the ledger keeps
+# tracking, so held-back items arrive together at the next opening. A missing
+# or failing herdr, or a reply whose result is not "shown":true (herdr answers
+# "shown":false while no client is attached), marks nothing reminded and is
+# retried at most every CAPTAIN_ATTENTION_RETRY_SECS.
+CAPTAIN_ATTENTION_INTERVAL_SECS=7200
+CAPTAIN_ATTENTION_READ_SECS=300
+CAPTAIN_ATTENTION_READ_TIMEOUT_SECS=${CAPTAIN_ATTENTION_READ_TIMEOUT_SECS:-20}
+CAPTAIN_ATTENTION_NOTIFY_TIMEOUT_SECS=${CAPTAIN_ATTENTION_NOTIFY_TIMEOUT_SECS:-10}
+CAPTAIN_ATTENTION_RETRY_SECS=300
+CAPTAIN_ATTENTION_HOLDS=
+CAPTAIN_ATTENTION_HOLDS_READ=0
+
+# 0 when <now>'s local hour is 06 through 21, 1 otherwise, 2 if unreadable.
+captain_attention_window_open() {  # <now-epoch>
+  local hour
+  hour=$(date -d "@$1" +%H 2>/dev/null || date -r "$1" +%H 2>/dev/null) || return 2
+  case "$hour" in [0-2][0-9]) ;; *) return 2 ;; esac
+  [ "$((10#$hour))" -ge 6 ] && [ "$((10#$hour))" -lt 22 ]
+}
+
+# Sets CAPTAIN_ATTENTION_HOLDS to the held captain task ids, one per line.
+# STATE/.captain-attention-holds caches the last good read under its attempt
+# time; an unreadable backlog keeps that list and still counts as an attempt.
+captain_attention_holds() {  # <now> <today> <force: 0|1>
+  local now=$1 today=$2 force=$3 cache="$STATE/.captain-attention-holds" checked=0 ids='' out tmp
+  if [ -f "$cache" ] && [ ! -L "$cache" ]; then
+    checked=$(head -n 1 "$cache" 2>/dev/null || true)
+    ids=$(tail -n +2 "$cache" 2>/dev/null || true)
+  fi
+  case "$checked" in ''|*[!0-9]*) checked=0 ;; esac
+  [ "${#checked}" -le 12 ] || checked=0
+  CAPTAIN_ATTENTION_HOLDS=$ids
+  if [ "$force" != 1 ] && [ "$checked" -ne 0 ] && [ "$now" -ge "$checked" ] \
+    && [ "$((now - checked))" -lt "$CAPTAIN_ATTENTION_READ_SECS" ]; then
+    return 0
+  fi
+  CAPTAIN_ATTENTION_HOLDS_READ=1
+  if out=$(fm_run_timed "$CAPTAIN_ATTENTION_READ_TIMEOUT_SECS" env FM_HOME="$FM_HOME" \
+    "$SCRIPT_DIR/fm-tasks-axi.sh" list --fields hold_kind,hold_until,held 2>/dev/null); then
+    ids=$(printf '%s\n' "$out" | awk -F, -v today="$today" '
+      /^  [A-Za-z0-9._-]+,/ {
+        id = $1; sub(/^ +/, "", id)
+        kind = $(NF - 2); until = $(NF - 1); held = $NF
+        if ($2 == "done" || kind != "captain") next
+        if (until ~ /^[0-9][0-9][0-9][0-9]-[01][0-9]-[0-3][0-9]$/) { if (until <= today) print id }
+        else if (held == "yes") print id
+      }')
+  fi
+  CAPTAIN_ATTENTION_HOLDS=$ids
+  tmp=$(mktemp "$STATE/.captain-attention-holds.XXXXXX") || return 1
+  if ! printf '%s\n%s' "$now" "$ids" > "$tmp" || ! mv -f "$tmp" "$cache"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+}
+
+# 0 once the merge poll has observed or retired <url>, or a merge was accepted.
+captain_attention_pr_landed() {  # <task> <url>
+  [ ! -e "$STATE/$1.merge-authority" ] || return 0
+  fm_pr_url_parse "$2" 2>/dev/null || return 1
+  fm_pr_poll_merge_already_notified "$STATE" "$1" "$FM_PR_PROVIDER" "$FM_PR_HOST" "$FM_PR_PATH" "$FM_PR_NUMBER" && return 0
+  fm_pr_poll_retirement_parse "$STATE/$1.pr-poll-retirement" && [ "$FM_PR_RETIRE_URL" = "$2" ]
+}
+
+# Prints <id> TAB <opened-epoch-or-empty> TAB <label> per current item.
+captain_attention_items() {  # <now>
+  local now=$1 holds=$'\n'"$CAPTAIN_ATTENTION_HOLDS"$'\n' task f exclude open key verb opened until _note meta url
+  while IFS= read -r task; do
+    [ -z "$task" ] || printf 'hold:%s\t\t%s held for you\n' "$task" "$task"
+  done <<EOF
+$CAPTAIN_ATTENTION_HOLDS
+EOF
+  exclude=$(status_scan_parent_channel_exclude "$STATE")
+  for f in "$STATE"/*.status; do
+    [ -f "$f" ] && [ -r "$f" ] && [ ! -L "$f" ] || continue
+    [ "$f" != "$exclude" ] || continue
+    task=${f##*/}; task=${task%.status}
+    case "$holds" in *$'\n'"$task"$'\n'*) continue ;; esac
+    open=$(status_open_decisions_incremental "$f" '' timed) || return 1
+    [ -n "$open" ] || continue
+    ! status_is_paused "$(status_declared_wait_line "$f")" || continue
+    while IFS=$'\t' read -r key verb opened until _note; do
+      [ -n "$key" ] || continue
+      [ "$until" = - ] || ! open_decision_hold_deferred "$until" "$now" || continue
+      case "$opened" in ''|*[!0-9]*) opened= ;; esac
+      case "$key" in captain-hold-*) verb='captain hold' ;; esac
+      printf 'decision:%s:%s:%s\t%s\t%s %s\n' "$task" "$key" "${opened:-unknown}" "$opened" "$task" "$verb"
+    done <<EOF
+$open
+EOF
+  done
+  for meta in "$STATE"/*.meta; do
+    [ -f "$meta" ] && [ ! -L "$meta" ] || continue
+    task=${meta##*/}; task=${task%.meta}
+    case "$holds" in *$'\n'"$task"$'\n'*) continue ;; esac
+    case "$(fm_meta_get "$meta" kind)" in secondmate|scout) continue ;; esac
+    [ "$(fm_meta_get "$meta" yolo)" != on ] || continue
+    [ "$(status_line_verb "$(last_crew_status_line "$STATE/$task.status")")" = 'done' ] || continue
+    url=$(fm_meta_get "$meta" pr)
+    if [ -n "$url" ]; then
+      captain_attention_pr_landed "$task" "$url" && continue
+      printf 'review:%s:%s\t\t%s PR ready: %s\n' "$task" "$url" "$task" "$url"
+    elif [ "$(fm_meta_get "$meta" mode)" = local-only ]; then
+      printf 'review:%s:local\t\t%s branch ready to land\n' "$task" "$task"
+    fi
+  done
+}
+
+# Folds <items> into the <old> ledger at <now>. Prints R TAB <ledger-row> for
+# every current item and D TAB <id> TAB <label> for each one due.
+captain_attention_schedule() {  # <old> <items> <now> <interval>
+  { printf '%s\n' "$1" | awk 'NF { print "O\t" $0 }'; printf '%s\n' "$2" | awk 'NF { print "I\t" $0 }'; } \
+    | awk -F '\t' -v OFS='\t' -v now="$3" -v iv="$4" '
+      $1 == "O" { first[$2] = $3; last[$2] = $4; next }
+      $1 == "I" && !($2 in seen) {
+        seen[$2] = 1
+        f = (($2 in first) && first[$2] ~ /^[0-9]+$/) ? first[$2] : now
+        l = (($2 in last) && last[$2] ~ /^[0-9]+$/) ? last[$2] : 0
+        base = ($3 ~ /^[0-9]+$/) ? $3 : f
+        print "R", $2, f, l
+        if ((l > 0 && now - l >= iv) || (l == 0 && now - base >= iv)) print "D", $2, $4
+      }'
+}
+
+captain_attention_rows() {  # <R|D> <schedule>: that kind's rows without the tag
+  printf '%s\n' "$2" | awk -v tag="$1" 'index($0, tag "\t") == 1 { print substr($0, length(tag) + 2) }'
+}
+
+captain_attention_reminder_tick() {  # [now-epoch], for deterministic clock callers
+  local now=${1:-} interval=$CAPTAIN_ATTENTION_INTERVAL_SECS rc=0 today ledger old='' sched rows due
+  local items retry_file retry ids count title body tmp reply
+  [ -e "$CONFIG/captain-attention-reminders" ] || return 0
+  [ -n "$now" ] || fm_epoch_seconds_to now
+  captain_attention_window_open "$now" || rc=$?
+  [ "$rc" -ne 2 ] || { echo 'watcher: could not read the local time for captain reminders' >&2; return 1; }
+  today=$(date -u -d "@$now" +%Y-%m-%d 2>/dev/null || date -u -r "$now" +%Y-%m-%d 2>/dev/null) || return 1
+  ledger="$STATE/.captain-attention-reminders"
+  if [ -e "$ledger" ] || [ -L "$ledger" ]; then
+    [ -f "$ledger" ] && [ -r "$ledger" ] && [ ! -L "$ledger" ] || return 1
+    old=$(cat "$ledger") || return 1
+  fi
+  CAPTAIN_ATTENTION_HOLDS_READ=0
+  captain_attention_holds "$now" "$today" 0 || return 1
+  items=$(captain_attention_items "$now") || return 1
+  sched=$(captain_attention_schedule "$old" "$items" "$now" "$interval") || return 1
+  due=$(captain_attention_rows D "$sched")
+  retry_file="$STATE/.captain-attention-retry"
+  retry=$(cat "$retry_file" 2>/dev/null || true)
+  case "$retry" in ''|*[!0-9]*) retry=0 ;; esac
+  if [ -n "$due" ] && [ "$rc" -eq 0 ] && ! away_record_present \
+    && { [ "$retry" -eq 0 ] || [ "$now" -lt "$retry" ] || [ "$((now - retry))" -ge "$CAPTAIN_ATTENTION_RETRY_SECS" ]; }; then
+    if [ "$CAPTAIN_ATTENTION_HOLDS_READ" -ne 1 ]; then
+      captain_attention_holds "$now" "$today" 1 || return 1
+      items=$(captain_attention_items "$now") || return 1
+      sched=$(captain_attention_schedule "$old" "$items" "$now" "$interval") || return 1
+      due=$(captain_attention_rows D "$sched")
+    fi
+    if [ -n "$due" ]; then
+      count=$(printf '%s\n' "$due" | wc -l | tr -d ' ')
+      if [ "$count" -eq 1 ]; then title='Firstmate: 1 item waits for you'; else title="Firstmate: $count items wait for you"; fi
+      body=$(printf '%s\n' "$due" | awk -F '\t' 'NR <= 3 { printf "%s%s", (NR > 1 ? "; " : ""), $2 } END { if (NR > 3) printf "; +%d more", NR - 3 }')
+      if command -v herdr >/dev/null 2>&1 \
+        && reply=$(fm_run_timed "$CAPTAIN_ATTENTION_NOTIFY_TIMEOUT_SECS" herdr notification show "$title" \
+          --body "$body" --sound request 2>/dev/null) \
+        && printf '%s' "$reply" | jq -e '.result.shown == true' >/dev/null 2>&1; then
+        rm -f -- "$retry_file"
+        ids=$(printf '%s\n' "$due" | cut -f1)
+        sched=$(printf '%s\n' "$sched" | awk -F '\t' -v OFS='\t' -v now="$now" -v ids="$ids" '
+          BEGIN { n = split(ids, a, "\n"); for (i = 1; i <= n; i++) d[a[i]] = 1 }
+          $1 == "R" && ($2 in d) { $4 = now } { print }')
+      else
+        echo 'watcher: captain attention reminder was not shown by herdr notification show' >&2
+        printf '%s\n' "$now" > "$retry_file" || return 1
+      fi
+    fi
+  fi
+  rows=$(captain_attention_rows R "$sched")
+  [ "$rows" != "$old" ] || return 0
+  tmp=$(mktemp "$STATE/.captain-attention-reminders.XXXXXX") || return 1
+  if ! printf '%s' "$rows" > "$tmp" || ! mv -f "$tmp" "$ledger"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+}
+
 # The identity a re-surface throttle is bound to: the task's whole status-log
 # signature. Any new status event - a replacement wait, a fresh delivery, a
 # blocker - changes it and so starts its own window instead of inheriting the
@@ -4271,6 +4488,12 @@ while :; do
     exit 1
   }
   [ -z "$CAPTAIN_HOLD_DUE_REMINDER" ] || wake "$CAPTAIN_HOLD_DUE_REMINDER"
+
+  # Opt-in captain-facing reminder notification; never a wake or a model turn.
+  captain_attention_reminder_tick || {
+    echo 'watcher: captain attention reminder check failed' >&2
+    exit 1
+  }
 
   # Endpoint liveness runs before queue observation: a positively dead or
   # missing secondmate endpoint is relaunched here on a bounded cadence, which

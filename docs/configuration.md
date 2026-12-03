@@ -11,7 +11,7 @@ Start with the directory layout, then use the setting reference for the behavior
 | Task windows and worker tools | [Runtime backend](#runtime-backend-configbackend--fm_backend) and [harness support](#harness-support) |
 | Worker permissions, accounts, or environment | [Codex approval review](#codex-automatic-approval-review), [Claude permission mode](#claude-permission-mode-configclaude-permission-mode), [Codex permission mode](#codex-permission-mode-configcodex-permission-mode), [persistent managed-policy failover](#persistent-managed-policy-failover), [worker account pin](#worker-account-pin-configclaude-account-configpi-account), [several Claude accounts](#several-claude-accounts-configclaude-accounts), [several Codex accounts](#several-codex-accounts-configcodex-accounts), [worker tool exclusions](#worker-tool-exclusions-configcrew-exclude-tools), [worker launch environment](#worker-launch-environment-configlaunch-env-allowlist), and its [Orca environment source](#orca-environment-source-configlaunch-env-tmux-session) |
 | Backlog, preferences, and memory | [Backlog backend](#backlog-backend-taskstoml--configbacklog-backend), [captain preferences](#captain-preferences-datacaptainmd--datacaptain-sharedmd), [external memory tiers](#external-memory-tiers-memory-layering-section), [record export](#record-export-configrecord-export-root), [startup memory budget](#startup-memory-budget-configstartup-memory-budget), and [stow guard](#stow-guard-configstow-guard) |
-| Supervision and presentation | [Pi supervision branch](#pi-supervision-branch), [supervision host](#supervision-host-configsupervision-host), [Codex native Stop park](#codex-native-stop-park-configcodex-stop-park), [warm-cache compaction](#warm-cache-compaction-configwarm-compact), and [Calm preference](#calm-preference-configcalm) |
+| Supervision and presentation | [Pi supervision branch](#pi-supervision-branch), [supervision host](#supervision-host-configsupervision-host), [Codex native Stop park](#codex-native-stop-park-configcodex-stop-park), [warm-cache compaction](#warm-cache-compaction-configwarm-compact), [Calm preference](#calm-preference-configcalm), and [captain attention reminders](#captain-attention-reminders-configcaptain-attention-reminders) |
 | Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) |
 | Review bots on owned GitHub pull requests | [Contribution review bots](#contribution-review-bots-configcontribution-review-bots) |
 | Stopping idle workers while a PR awaits review, and cleanup on merge | [Park on review](#park-on-review) |
@@ -1283,6 +1283,35 @@ Invalid settings stop the watcher with an error when the flag is present.
 Pass them in the watcher's environment, or export them in `config/watch.env` for watchers started through `bin/fm-watch-arm.sh`.
 The flag is home-local and is not inherited by secondmate homes.
 `bin/fm-watch.sh`'s `open_decision_reminder_tick` owns the per-key schedule, which persists across watcher restarts.
+
+## Captain attention reminders (config/captain-attention-reminders)
+
+The optional local, gitignored `config/captain-attention-reminders` presence flag makes the watcher repeat, as a native Herdr notification, everything that still waits on the captain.
+The feature is off by default and does nothing until that flag is created in the home whose watcher runs inside the captain's Herdr session.
+It is token-free: the reminder runs inside the existing bash watcher poll, never queues a wake, and never starts a model turn, and a poll with nothing due stays silent.
+It reminds about these items, each counted once per task:
+
+- A backlog task held for the captain through `bin/fm-captain-hold.sh hold`, including credential needs and explicit captain actions recorded that way, while it is undated or on or after its `--until` date.
+- A still-open `needs-decision` or `blocked` record in this home's status logs, keyed or keyless, including a worker's credential blocker and a secondmate's relayed captain hold, unless the worker declared a `paused:` wait or the relayed hold's `[until=]` date has not arrived.
+- A recorded pull request on a ship without `yolo` merge authority, once the newest worker line is `done`, until the merge poll observes it merged or retires it.
+- A `local-only` ship without `yolo` whose newest worker line is `done`, until cleanup.
+
+The backlog is read as the hold's current state, never as delivery proof: a pull request counts only from the task's recorded `pr=`.
+The backlog is read at most every five minutes and again just before a reminder names anything.
+An item is first reminded once it has waited two hours since it opened (its `[at=]` time, else the poll that first saw it), and again two hours after each reminder.
+All items due on one poll share one notification titled with their count, naming up to three and the number of the rest, with Herdr's request sound.
+An item that resolves is dropped on the next poll and never named again, and a later reopening starts a new schedule.
+Each item's first-seen and last-reminded times are kept in `state/.captain-attention-reminders`, so watcher restarts neither repeat a reminder early nor reset its wait.
+
+Reminders repeat every two hours and are sent only while the captain is present and the watcher's local time is from 06:00 (inclusive) to 22:00 (exclusive).
+The captain counts as present unless the away record exists; quiet mode is a present captain and still gets reminders.
+Outside the window or while away, items keep their schedule, and everything due arrives together in one notification at the next opening.
+When `herdr` is missing, the notification fails, or Herdr replies `"shown":false` (as it does while no Herdr client is attached), the watcher logs it, marks nothing reminded, and retries at most every five minutes.
+Only a `"shown":true` reply counts as delivered.
+
+The notification reaches the Herdr session in the watcher's own environment, so enable the flag in the home whose supervision runs inside the captain's Herdr session.
+The flag is home-local and is not inherited by secondmate homes.
+`bin/fm-watch.sh`'s `captain_attention_reminder_tick` owns the classification and schedule.
 
 ## Validating-run deferral (config/wedge-defer-validating)
 
