@@ -1,0 +1,89 @@
+## S4a user-scope Claude Hindsight MCP server (like hindsight-itq-personal-context) in ~/.claude.json
+$ bin/fm-secondmate-memory.sh check winops --offline
+ok runtime: @vectorize-io/hindsight-coding-agents 0.9.1 at /tmp/fm-lab.Ll9m6t/u/.hindsight/coding-agents
+ok hooks claude: SessionStart, UserPromptSubmit registered in /tmp/fm-lab.Ll9m6t/u/.claude/settings.json
+ok bank claude: personal-context via mapPathToBank
+ok retain claude: retainSessions:false
+ok write-tools claude: writeTools:false
+ok token claude: apiToken configured
+ok hooks codex: SessionStart, UserPromptSubmit registered in /tmp/fm-lab.Ll9m6t/u/.codex/hooks.json
+ok bank codex: personal-context via mapPathToBank
+ok retain codex: retainSessions:false
+ok write-tools codex: writeTools:false
+ok token codex: apiToken configured
+fail mcp claude: Hindsight MCP server hindsight-itq-personal-context from /tmp/fm-lab.Ll9m6t/u/.claude.json stays available to a recall-only secondmate; deny mcp__<server> in /tmp/fm-labmates.SkqkjW/winops/.claude/settings.local.json or remove it
+ok mcp codex: no Hindsight MCP server or plugin for /tmp/fm-labmates.SkqkjW/winops
+verdict fail
+[exit=1]
+$ bin/fm-secondmate-memory.sh gate winops claude /tmp/fm-labmates.SkqkjW/winops
+error: secondmate winops launch refused: its declared memory posture (recall-only, bank personal-context) is not what its host would run (docs/secondmate-memory.md#check-a-secondmate)
+fail mcp claude: Hindsight MCP server hindsight-itq-personal-context from /tmp/fm-lab.Ll9m6t/u/.claude.json stays available to a recall-only secondmate; deny mcp__<server> in /tmp/fm-labmates.SkqkjW/winops/.claude/settings.local.json or remove it
+[exit=1]
+## S4b deny that server for the winops home only
+$ bin/fm-secondmate-memory.sh check winops --offline
+ok runtime: @vectorize-io/hindsight-coding-agents 0.9.1 at /tmp/fm-lab.Ll9m6t/u/.hindsight/coding-agents
+ok hooks claude: SessionStart, UserPromptSubmit registered in /tmp/fm-lab.Ll9m6t/u/.claude/settings.json
+ok bank claude: personal-context via mapPathToBank
+ok retain claude: retainSessions:false
+ok write-tools claude: writeTools:false
+ok token claude: apiToken configured
+ok hooks codex: SessionStart, UserPromptSubmit registered in /tmp/fm-lab.Ll9m6t/u/.codex/hooks.json
+ok bank codex: personal-context via mapPathToBank
+ok retain codex: retainSessions:false
+ok write-tools codex: writeTools:false
+ok token codex: apiToken configured
+ok mcp claude: no Hindsight MCP server or plugin for /tmp/fm-labmates.SkqkjW/winops
+ok mcp codex: no Hindsight MCP server or plugin for /tmp/fm-labmates.SkqkjW/winops
+verdict pass
+[exit=0]
+## assistant (recall-and-retain) keeps the server
+$ bin/fm-secondmate-memory.sh check assistant --offline
+ok runtime: @vectorize-io/hindsight-coding-agents 0.9.1 at /tmp/fm-lab.Ll9m6t/u/.hindsight/coding-agents
+ok hooks claude: SessionStart, UserPromptSubmit, Stop registered in /tmp/fm-lab.Ll9m6t/u/.claude/settings.json
+ok bank claude: personal-context via mapPathToBank
+ok retain claude: retainSessions:true
+ok token claude: apiToken configured
+ok hooks codex: SessionStart, UserPromptSubmit, Stop registered in /tmp/fm-lab.Ll9m6t/u/.codex/hooks.json
+ok bank codex: personal-context via mapPathToBank
+ok retain codex: retainSessions:true
+ok token codex: apiToken configured
+verdict pass
+[exit=0]
+## S4c Codex user-scope Hindsight server; untrusted home override enabled=false
+$ bin/fm-secondmate-memory.sh check winops --offline
+ok runtime: @vectorize-io/hindsight-coding-agents 0.9.1 at /tmp/fm-lab.Ll9m6t/u/.hindsight/coding-agents
+ok hooks claude: SessionStart, UserPromptSubmit registered in /tmp/fm-lab.Ll9m6t/u/.claude/settings.json
+ok bank claude: personal-context via mapPathToBank
+ok retain claude: retainSessions:false
+ok write-tools claude: writeTools:false
+ok token claude: apiToken configured
+ok hooks codex: SessionStart, UserPromptSubmit registered in /tmp/fm-lab.Ll9m6t/u/.codex/hooks.json
+ok bank codex: personal-context via mapPathToBank
+ok retain codex: retainSessions:false
+ok write-tools codex: writeTools:false
+ok token codex: apiToken configured
+ok mcp claude: no Hindsight MCP server or plugin for /tmp/fm-labmates.SkqkjW/winops
+fail mcp codex: Hindsight MCP server hindsight_pc from /tmp/fm-lab.Ll9m6t/u/.codex/config.toml stays available to a recall-only secondmate; set enabled = false for it in /tmp/fm-lab.Ll9m6t/u/.codex/config.toml, or trust /tmp/fm-labmates.SkqkjW/winops there and set it in /tmp/fm-labmates.SkqkjW/winops/.codex/config.toml
+verdict fail
+[exit=1]
+## S4d mark the winops home trusted in user config
+$ bin/fm-secondmate-memory.sh check winops --offline
+ok runtime: @vectorize-io/hindsight-coding-agents 0.9.1 at /tmp/fm-lab.Ll9m6t/u/.hindsight/coding-agents
+ok hooks claude: SessionStart, UserPromptSubmit registered in /tmp/fm-lab.Ll9m6t/u/.claude/settings.json
+ok bank claude: personal-context via mapPathToBank
+ok retain claude: retainSessions:false
+ok write-tools claude: writeTools:false
+ok token claude: apiToken configured
+ok hooks codex: SessionStart, UserPromptSubmit registered in /tmp/fm-lab.Ll9m6t/u/.codex/hooks.json
+ok bank codex: personal-context via mapPathToBank
+ok retain codex: retainSessions:false
+ok write-tools codex: writeTools:false
+ok token codex: apiToken configured
+ok mcp claude: no Hindsight MCP server or plugin for /tmp/fm-labmates.SkqkjW/winops
+ok mcp codex: no Hindsight MCP server or plugin for /tmp/fm-labmates.SkqkjW/winops
+verdict pass
+[exit=0]
+## S4e gate now passes and writes the launch marker
+$ bin/fm-secondmate-memory.sh gate winops codex /tmp/fm-labmates.SkqkjW/winops
+[exit=0]
+posture=recall-only bank=personal-context harnesses=claude,codex

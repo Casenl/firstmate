@@ -1,0 +1,63 @@
+## S1 seed without any config/secondmate-memory file
+$ env FM_SECONDMATE_CHARTER=Virtual ITQ Team personal assistant bin/fm-home-seed.sh assistant /tmp/fm-labmates.SkqkjW/assistant --no-projects
+error: declare secondmate assistant's memory posture in config/secondmate-memory before seeding it (posture=disabled bank=none harnesses=none placement=local is an explicit choice; docs/secondmate-memory.md#declare-a-secondmate)
+[exit=1]
+decl.saved
+## S1b only another mate declared
+$ env FM_SECONDMATE_CHARTER=Virtual ITQ Team personal assistant bin/fm-home-seed.sh assistant /tmp/fm-labmates.SkqkjW/assistant --no-projects
+error: declare secondmate assistant's memory posture in config/secondmate-memory before seeding it (posture=disabled bank=none harnesses=none placement=local is an explicit choice; docs/secondmate-memory.md#declare-a-secondmate)
+[exit=1]
+## S1c declare both, then seed
+assistant posture=recall-and-retain bank=personal-context harnesses=claude,codex placement=local
+winops posture=recall-only bank=personal-context harnesses=claude,codex placement=local
+$ bin/fm-secondmate-memory.sh validate
+ok: config/secondmate-memory
+[exit=0]
+$ env FM_SECONDMATE_CHARTER=Virtual ITQ Team personal assistant bin/fm-home-seed.sh assistant /tmp/fm-labmates.SkqkjW/assistant --no-projects
+Note: switching to '886aa06cd9ddf661f43507649cb46eaced51eecb'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+scaffolded: /tmp/fm-lab.Ll9m6t/data/assistant/brief.md (secondmate charter)
+home=/tmp/fm-labmates.SkqkjW/assistant
+[exit=0]
+$ env FM_SECONDMATE_CHARTER=Windows Operations execution-only bin/fm-home-seed.sh winops /tmp/fm-labmates.SkqkjW/winops --no-projects
+Note: switching to '886aa06cd9ddf661f43507649cb46eaced51eecb'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+scaffolded: /tmp/fm-lab.Ll9m6t/data/winops/brief.md (secondmate charter)
+home=/tmp/fm-labmates.SkqkjW/winops
+[exit=0]
+- assistant - Virtual ITQ Team personal assistant (home: /tmp/fm-labmates.SkqkjW/assistant; scope: Virtual ITQ Team personal assistant; projects: ; added 2026-12-03)
+- winops - Windows Operations execution-only (home: /tmp/fm-labmates.SkqkjW/winops; scope: Windows Operations execution-only; projects: ; added 2026-12-03)
+$ bin/fm-secondmate-memory.sh status
+assistant posture=recall-and-retain bank=personal-context harnesses=claude,codex placement=local
+winops posture=recall-only bank=personal-context harnesses=claude,codex placement=local
+[exit=0]

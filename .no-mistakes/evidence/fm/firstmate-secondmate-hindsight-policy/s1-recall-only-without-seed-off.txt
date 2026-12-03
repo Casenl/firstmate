@@ -1,0 +1,21 @@
+### declaration
+mate posture=recall-only bank=personal-context harnesses=claude placement=local
+### runtime config extra: ,"retainSessions":false,"writeTools":false
+### check mate
+ok runtime: @vectorize-io/hindsight-coding-agents 0.9.1 at /tmp/fm-smem-lab.78zb/ro-old/u/.hindsight/coding-agents
+ok hooks claude: SessionStart, UserPromptSubmit registered in /tmp/fm-smem-lab.78zb/ro-old/u/.claude/settings.json
+ok bank claude: personal-context via mapPathToBank
+ok retain claude: retainSessions:false
+ok write-tools claude: writeTools:false
+fail seed claude: autoSeed is true for /tmp/fm-smem-lab.78zb/ro-old/m; a recall-only secondmate needs autoSeed:false so the runtime seeds no git history or pages into its bank
+fail bank-config claude: manageBankConfig is true for /tmp/fm-smem-lab.78zb/ro-old/m; a recall-only secondmate needs manageBankConfig:false so the runtime imports no bank configuration
+ok token claude: apiToken configured
+ok mcp claude: no Hindsight MCP server or plugin for /tmp/fm-smem-lab.78zb/ro-old/m
+ok connectivity: http://127.0.0.1:18733/v1/version answered HTTP 200
+verdict fail
+check exit=1
+### gate mate claude (launch gate)
+error: secondmate mate launch refused: its declared memory posture (recall-only, bank personal-context) is not what its host would run (docs/secondmate-memory.md#check-a-secondmate)
+fail seed claude: autoSeed is true for /tmp/fm-smem-lab.78zb/ro-old/m; a recall-only secondmate needs autoSeed:false so the runtime seeds no git history or pages into its bank
+fail bank-config claude: manageBankConfig is true for /tmp/fm-smem-lab.78zb/ro-old/m; a recall-only secondmate needs manageBankConfig:false so the runtime imports no bank configuration
+gate exit=1

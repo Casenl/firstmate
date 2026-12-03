@@ -1,0 +1,70 @@
+## S2 assistant recall-and-retain (online check, both harnesses)
+$ bin/fm-secondmate-memory.sh check assistant
+ok runtime: @vectorize-io/hindsight-coding-agents 0.9.1 at /tmp/fm-lab.Ll9m6t/u/.hindsight/coding-agents
+ok hooks claude: SessionStart, UserPromptSubmit, Stop registered in /tmp/fm-lab.Ll9m6t/u/.claude/settings.json
+ok bank claude: personal-context via mapPathToBank
+ok retain claude: retainSessions:true
+ok token claude: apiToken configured
+ok hooks codex: SessionStart, UserPromptSubmit, Stop registered in /tmp/fm-lab.Ll9m6t/u/.codex/hooks.json
+ok bank codex: personal-context via mapPathToBank
+ok retain codex: retainSessions:true
+ok token codex: apiToken configured
+ok connectivity: http://127.0.0.1:18877/v1/version answered HTTP 200
+verdict pass
+[exit=0]
+## S2b wrong bank mapping for assistant
+$ bin/fm-secondmate-memory.sh check assistant --offline
+ok runtime: @vectorize-io/hindsight-coding-agents 0.9.1 at /tmp/fm-lab.Ll9m6t/u/.hindsight/coding-agents
+ok hooks claude: SessionStart, UserPromptSubmit, Stop registered in /tmp/fm-lab.Ll9m6t/u/.claude/settings.json
+fail bank claude: /tmp/fm-labmates.SkqkjW/assistant resolves to bank itq-policies (via mapPathToBank), declared personal-context
+ok retain claude: retainSessions:true
+ok token claude: apiToken configured
+ok hooks codex: SessionStart, UserPromptSubmit, Stop registered in /tmp/fm-lab.Ll9m6t/u/.codex/hooks.json
+fail bank codex: /tmp/fm-labmates.SkqkjW/assistant resolves to bank itq-policies (via mapPathToBank), declared personal-context
+ok retain codex: retainSessions:true
+ok token codex: apiToken configured
+verdict fail
+[exit=1]
+## S3 winops recall-only with runtime defaults (retain on)
+$ bin/fm-secondmate-memory.sh check winops --offline
+ok runtime: @vectorize-io/hindsight-coding-agents 0.9.1 at /tmp/fm-lab.Ll9m6t/u/.hindsight/coding-agents
+ok hooks claude: SessionStart, UserPromptSubmit registered in /tmp/fm-lab.Ll9m6t/u/.claude/settings.json
+ok bank claude: personal-context via mapPathToBank
+fail retain claude: retainSessions is true for /tmp/fm-labmates.SkqkjW/winops; a recall-only secondmate needs retainSessions:false
+fail write-tools claude: writeTools is not false for /tmp/fm-labmates.SkqkjW/winops; a recall-only secondmate must not get write tools
+ok token claude: apiToken configured
+ok hooks codex: SessionStart, UserPromptSubmit registered in /tmp/fm-lab.Ll9m6t/u/.codex/hooks.json
+ok bank codex: personal-context via mapPathToBank
+fail retain codex: retainSessions is true for /tmp/fm-labmates.SkqkjW/winops; a recall-only secondmate needs retainSessions:false
+fail write-tools codex: writeTools is not false for /tmp/fm-labmates.SkqkjW/winops; a recall-only secondmate must not get write tools
+ok token codex: apiToken configured
+ok mcp claude: no Hindsight MCP server or plugin for /tmp/fm-labmates.SkqkjW/winops
+ok mcp codex: no Hindsight MCP server or plugin for /tmp/fm-labmates.SkqkjW/winops
+verdict fail
+[exit=1]
+$ bin/fm-secondmate-memory.sh gate winops claude /tmp/fm-labmates.SkqkjW/winops
+error: secondmate winops launch refused: its declared memory posture (recall-only, bank personal-context) is not what its host would run (docs/secondmate-memory.md#check-a-secondmate)
+fail retain claude: retainSessions is true for /tmp/fm-labmates.SkqkjW/winops; a recall-only secondmate needs retainSessions:false
+fail write-tools claude: writeTools is not false for /tmp/fm-labmates.SkqkjW/winops; a recall-only secondmate must not get write tools
+fail retain codex: retainSessions is true for /tmp/fm-labmates.SkqkjW/winops; a recall-only secondmate needs retainSessions:false
+fail write-tools codex: writeTools is not false for /tmp/fm-labmates.SkqkjW/winops; a recall-only secondmate must not get write tools
+[exit=1]
+ls: cannot access '/tmp/fm-labmates.SkqkjW/winops/state/hindsight-memory': No such file or directory
+## S3b paths override retainSessions:false writeTools:false for winops
+$ bin/fm-secondmate-memory.sh check winops
+ok runtime: @vectorize-io/hindsight-coding-agents 0.9.1 at /tmp/fm-lab.Ll9m6t/u/.hindsight/coding-agents
+ok hooks claude: SessionStart, UserPromptSubmit registered in /tmp/fm-lab.Ll9m6t/u/.claude/settings.json
+ok bank claude: personal-context via mapPathToBank
+ok retain claude: retainSessions:false
+ok write-tools claude: writeTools:false
+ok token claude: apiToken configured
+ok hooks codex: SessionStart, UserPromptSubmit registered in /tmp/fm-lab.Ll9m6t/u/.codex/hooks.json
+ok bank codex: personal-context via mapPathToBank
+ok retain codex: retainSessions:false
+ok write-tools codex: writeTools:false
+ok token codex: apiToken configured
+ok mcp claude: no Hindsight MCP server or plugin for /tmp/fm-labmates.SkqkjW/winops
+ok mcp codex: no Hindsight MCP server or plugin for /tmp/fm-labmates.SkqkjW/winops
+ok connectivity: http://127.0.0.1:18877/v1/version answered HTTP 200
+verdict pass
+[exit=0]

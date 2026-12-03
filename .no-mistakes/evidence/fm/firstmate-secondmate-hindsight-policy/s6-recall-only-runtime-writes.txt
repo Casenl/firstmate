@@ -1,0 +1,30 @@
+## S6a recall-only winops as accepted by the probe (retainSessions:false, writeTools:false, runtime default autoSeed)
+ "paths": {
+  "/tmp/fm-labmates.SkqkjW/winops": {
+   "retainSessions": false,
+   "writeTools": false
+verdict pass
+[exit=0]
+real runtime hooks (SessionStart, UserPromptSubmit, Stop) in /tmp/fm-labmates.SkqkjW/winops against localhost stand-in server:
+bank writes (POST/PUT/PATCH):
+      2 POST /v1/default/banks/personal-context/import
+      3 POST /v1/default/banks/personal-context/memories
+     10 POST /v1/default/banks/personal-context/pages
+diag events:
+seed_started session_start deepen_started reflect_deferred_new_bank pages_ok deepen_done deepen_started retain_disabled deepen_done 
+
+## S6b same plus autoSeed:false
+verdict pass
+[exit=0]
+bank writes (POST/PUT/PATCH):
+      1 POST /v1/default/banks/personal-context/import
+      1 POST /v1/default/banks/personal-context/reflect
+diag events:
+session_start reflect_empty pages_ok retain_disabled 
+
+## verify on the S6a-style event log
+$ bin/fm-secondmate-memory.sh verify winops
+ok events: total=7 session_start=1 declared_bank=1 other_bank=0 injection=0 retain_ok=0 retain_disabled=1 failures=0
+fail injection: no recall injection recorded yet
+verdict fail
+[exit=1]

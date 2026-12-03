@@ -1,0 +1,29 @@
+### runtime hooks run for a recall-only home whose runtime config leaves autoSeed/manageBankConfig at default (gate had refused this launch)
+hook claude-sessionstart-hook.js exit=0
+hook claude-hook.js exit=0
+hook claude-stop-hook.js exit=0
+### server write requests
+      2 POST /v1/default/banks/personal-context/import
+      3 POST /v1/default/banks/personal-context/memories
+     10 POST /v1/default/banks/personal-context/pages
+      1 POST /v1/default/banks/personal-context/reflect
+### verify mate
+fail launch: this secondmate has not been launched under its memory declaration yet; relaunch it
+verdict fail
+verify exit=1
+### events primitive (the check behind verify) over the real runtime diag log of the seeding recall-only home
+### diag events
+      2 deepen_done personal-context
+      2 deepen_started personal-context
+      1 pages_ok 
+      1 reflect_ok 
+      1 retain_disabled personal-context
+      1 session_start personal-context
+fail launch: this secondmate has not been launched under its memory declaration yet; relaunch it
+verdict fail
+events exit=1
+### gated recall-only mate (ro2, launch marker written by gate) whose runtime diag log now holds the seeding run's real events appended (runtime config drifted after launch)
+ok events: total=12 session_start=2 declared_bank=2 other_bank=0 injection=2 retain_ok=0 retain_disabled=2 seed=4 failures=0
+fail seed: 4 seed or deepen writes recorded for a recall-only secondmate
+verdict fail
+verify exit=1

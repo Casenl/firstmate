@@ -1,0 +1,33 @@
+1..14
+ok - the declaration schema is validated line by line and a malformed file refuses launches
+ok - an undeclared secondmate launches unchanged and is reported for migration
+ok - recall-and-retain is proven for Claude and Codex and refused when a harness is not wired
+ok - a recall-only secondmate must have retainSessions:false and no write tools
+ok - disabled stays inert and is refused when the host would give the home memory
+ok - a missing runtime, hook, config, token, opt-in, or exact bank refuses the posture
+ok - check probes reachability with the configured token without printing it
+ok - verify proves each posture from the secondmate's own runtime events and prints only counts
+ok - a remote secondmate is checked on its own host with its own account pin
+Note: switching to '886aa06cd9ddf661f43507649cb46eaced51eecb'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+ok - every new secondmate needs a declaration before seeding, with or without the file
+ok - recall-only refuses any Hindsight MCP server or plugin left available, without printing its definition
+ok - disabled refuses a Hindsight MCP server for the harness it runs, even with no runtime installed
+ok - fm-spawn refuses a contradicted declaration and launches a declared secondmate with its own event log
+ok - an undeclared secondmate's launch carries no memory setting
+FM_TEST_COMPLETE

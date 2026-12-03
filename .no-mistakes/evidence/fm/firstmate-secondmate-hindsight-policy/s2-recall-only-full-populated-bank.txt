@@ -1,0 +1,34 @@
+### declaration
+mate posture=recall-only bank=personal-context harnesses=claude placement=local
+### runtime config extra: ,"retainSessions":false,"writeTools":false,"autoSeed":false,"manageBankConfig":false
+### check mate
+ok runtime: @vectorize-io/hindsight-coding-agents 0.9.1 at /tmp/fm-smem-lab.78zb/ro2/u/.hindsight/coding-agents
+ok hooks claude: SessionStart, UserPromptSubmit registered in /tmp/fm-smem-lab.78zb/ro2/u/.claude/settings.json
+ok bank claude: personal-context via mapPathToBank
+ok retain claude: retainSessions:false
+ok write-tools claude: writeTools:false
+ok seed claude: autoSeed:false
+ok bank-config claude: manageBankConfig:false
+ok token claude: apiToken configured
+ok mcp claude: no Hindsight MCP server or plugin for /tmp/fm-smem-lab.78zb/ro2/m
+ok connectivity: http://127.0.0.1:18735/v1/version answered HTTP 200
+verdict pass
+check exit=0
+### gate mate claude (launch gate)
+gate exit=0
+hook claude-sessionstart-hook.js exit=0
+hook claude-hook.js exit=0
+hook claude-stop-hook.js exit=0
+### runtime diag events
+      1 pages_ok 
+      1 reflect_ok 
+      1 retain_disabled personal-context
+      1 session_start personal-context
+### server requests (method path) seen by local Hindsight stand-in
+      2 GET /v1/default/banks/personal-context/pages/tree
+      1 GET /v1/version
+      1 POST /v1/default/banks/personal-context/reflect
+### verify mate
+ok events: total=4 session_start=1 declared_bank=1 other_bank=0 injection=1 retain_ok=0 retain_disabled=1 seed=0 failures=0
+verdict pass
+verify exit=0

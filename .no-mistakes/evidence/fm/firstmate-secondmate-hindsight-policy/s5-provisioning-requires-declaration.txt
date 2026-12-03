@@ -1,0 +1,15 @@
+### lab home: config/secondmate-memory present? no
+### fm-home-seed.sh winops (undeclared new secondmate)
+error: declare secondmate winops's memory posture in config/secondmate-memory before seeding it (posture=disabled bank=none harnesses=none placement=local is an explicit choice; docs/secondmate-memory.md#declare-a-secondmate)
+exit=1
+mate home created? no
+### add declaration line, then seed again
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+error: no filled secondmate charter brief at /tmp/fm-lab.1xKiOc/data/winops/brief.md; set FM_SECONDMATE_CHARTER or scaffold one and replace {TASK}
+exit=1
+mate home created? no
+### status
+winops declared but not registered in data/secondmates.md
