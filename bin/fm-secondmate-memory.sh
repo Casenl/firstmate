@@ -65,9 +65,12 @@
 #              Claude secondmate's account pin (bin/fm-worker-account-lib.sh)
 #              from this home's config, or with --home-account (a remote
 #              route) from <home>'s own config, which is the one its
-#              host-local launch reads, then runs
-#              bin/fm-secondmate-memory-probe.mjs. --mark writes the launch
-#              marker on success.
+#              host-local launch reads, and whether that host's Codex user
+#              config trusts <home> (bin/backends/t3code.sh), the only case in
+#              which Codex applies <home>/.codex/config.toml, then runs
+#              bin/fm-secondmate-memory-probe.mjs, which checks a disabled
+#              secondmate's MCP servers for the harness it runs. --mark writes
+#              the launch marker on success.
 # events       is the host-side primitive behind verify.
 #
 # Nothing here installs packages, edits runtime or harness configuration,
@@ -91,6 +94,8 @@ DOC=docs/secondmate-memory.md
 . "$SCRIPT_DIR/fm-secondmate-registry-lib.sh"
 # shellcheck source=bin/fm-worker-account-lib.sh
 . "$SCRIPT_DIR/fm-worker-account-lib.sh"
+# shellcheck source=bin/backends/t3code.sh
+. "$SCRIPT_DIR/backends/t3code.sh"
 
 usage() {
   sed -n '6,15p' "$0" | sed 's/^# \{0,1\}//' >&2
@@ -304,7 +309,9 @@ cmd_probe() {
     return 1
   fi
   args=(config "$home" "$posture" "$bank" "$harnesses")
+  [ "$posture" != disabled ] || args=(config "$home" "$posture" "$bank" "$harness")
   [ "$offline" -eq 0 ] || args+=(--offline)
+  ! fm_backend_t3code_codex_trusted "$home" secondmate || args+=(--codex-trusted)
   node "$SCRIPT_DIR/fm-secondmate-memory-probe.mjs" "${args[@]}"
   rc=$?
   [ "$rc" -eq 0 ] || return "$rc"

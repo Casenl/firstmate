@@ -6,7 +6,7 @@
 // a prompt, a recalled memory, or any other config value beyond bank ids,
 // paths, URLs, MCP server and plugin names, and booleans:
 //
-//   config <home> <posture> <bank|none> <harnesses|none> [--offline]
+//   config <home> <posture> <bank|none> <harnesses|none> [--offline] [--codex-trusted]
 //     Does the native Hindsight coding-agent runtime, the Claude and Codex hook
 //     registrations, and the runtime's effective configuration for <home>
 //     match the declared posture? The effective configuration mirrors the
@@ -15,11 +15,13 @@
 //     opt-in rule, its mapPathToBank and worktree lookup, and its Cloud
 //     no-token off-switch. For recall-only and disabled it also requires that
 //     no Hindsight MCP server or plugin the harness would load for <home>
-//     stays available: Claude's <config dir>/.claude.json (top level and the
+//     stays available to the declared harnesses (for disabled, the harness the
+//     secondmate runs, passed in place of none): Claude's <config dir>/.claude.json (top level and the
 //     projects entries for <home> and its ancestors), the account and <home>
 //     settings files, and <home>/.mcp.json, unless a permissions.deny rule
-//     denies the whole server; Codex's $CODEX_HOME/config.toml and
-//     <home>/.codex/config.toml, unless the server is set enabled = false. A
+//     denies the whole server; Codex's $CODEX_HOME/config.toml, plus
+//     <home>/.codex/config.toml only with --codex-trusted (that user config
+//     trusts <home>), unless the server is set enabled = false. A
 //     server counts as Hindsight when its name or definition mentions
 //     hindsight. Anything this file cannot resolve exactly fails instead of
 //     passing.
@@ -28,6 +30,9 @@
 //     prove the posture: injection and successful retains for
 //     recall-and-retain, injection and no retain for recall-only, and no
 //     memory activity at all for disabled? Only event counts are printed.
+//   mcp-names <home> <claude|codex> [--codex-trusted]
+//     Prints "server <name>" or "plugin <name>" for each Hindsight MCP server
+//     or plugin the config check above would refuse, and nothing else.
 //
 // Output is "ok <check>: <detail>" and "fail <check>: <detail>" lines, then
 // "verdict pass" or "verdict fail". Exit 0 on pass, 1 on fail, 2 on usage.
@@ -321,9 +326,14 @@ function codexServers(text) {
   }
   return servers;
 }
+// Codex applies <home>/.codex/config.toml only when its user config trusts
+// <home>; the caller passes --codex-trusted after resolving that trust.
 function codexMcp(home, found, errors) {
   const servers = new Map();
-  for (const path of [join(codexDir(), "config.toml"), join(home, ".codex", "config.toml")]) {
+  const user = join(codexDir(), "config.toml");
+  const project = join(home, ".codex", "config.toml");
+  const trusted = process.argv.includes("--codex-trusted");
+  for (const path of trusted ? [user, project] : [user]) {
     let text;
     try {
       text = readFileSync(path, "utf8");
@@ -344,7 +354,9 @@ function codexMcp(home, found, errors) {
       servers.set(name, entry);
     }
   }
-  const fix = "set enabled = false for it in " + join(home, ".codex", "config.toml") + " or remove it";
+  const fix = trusted
+    ? "set enabled = false for it in " + project + " or remove it"
+    : "set enabled = false for it in " + user + ", or trust " + home + " there and set it in " + project;
   for (const [name, s] of servers) if (s.hindsight && s.enabled) found.push({ name, source: s.source, kind: "MCP server", fix });
 }
 // A recall-only or disabled secondmate must not reach a Hindsight write tool
@@ -372,6 +384,19 @@ async function connectivity(url, token) {
   }
 }
 
+// Names the Hindsight MCP servers and plugins still available to <harness> in
+// <home>, one "server <name>" or "plugin <name>" line each, so a caller can
+// deny exactly those for that home.
+function listMcp([home, harness]) {
+  if (!home || !home.startsWith("/") || !(harness in HARNESSES)) usage("mcp-names needs <absolute-home> <claude|codex>");
+  const found = [];
+  const errors = [];
+  if (harness === "claude") claudeMcp(home, found, errors);
+  else codexMcp(home, found, errors);
+  if (errors.length) usage(errors.join(", ") + " unreadable or not a form this check reads");
+  for (const s of found) process.stdout.write((s.kind === "plugin" ? "plugin " : "server ") + s.name + "\n");
+}
+
 async function checkConfig(args) {
   const [home, posture, bank, harnessList, ...rest] = args;
   if (!home || !posture || !bank || !harnessList) usage("config needs <home> <posture> <bank|none> <harnesses|none>");
@@ -392,7 +417,7 @@ async function checkConfig(args) {
   }
 
   if (posture === "disabled") {
-    checkMcp(Object.keys(HARNESSES), home, posture);
+    checkMcp(declared.filter((h) => h in HARNESSES), home, posture);
     const runtime = runtimeState([]);
     if (runtime.error) {
       ok("inert", runtime.error + "; no memory hook can run");
@@ -517,4 +542,5 @@ function checkEvents(args) {
 const [mode, ...args] = process.argv.slice(2);
 if (mode === "config") await checkConfig(args);
 else if (mode === "events") checkEvents(args);
+else if (mode === "mcp-names") listMcp(args);
 else usage("usage: fm-secondmate-memory-probe.mjs {config|events} ...");

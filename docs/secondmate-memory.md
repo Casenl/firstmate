@@ -33,7 +33,7 @@ For a memory-using secondmate, the host needs:
 
 A server or plugin counts as Hindsight when its name or definition mentions `hindsight`.
 For Claude, the check reads the account's `.claude.json` (top-level servers and the entries for the home and its ancestors), the account's and the home's settings files, and the home's `.mcp.json`; deny a server for one home with a `mcp__<server>` rule under `permissions.deny` in the home's `.claude/settings.local.json`, and switch a plugin off there under `enabledPlugins`.
-For Codex, the check reads `config.toml` in `CODEX_HOME` and in the home's `.codex` directory; switch a server off for one home with `enabled = false` in its `[mcp_servers.<server>]` table there.
+For Codex, the check reads `config.toml` in `CODEX_HOME`, and the home's `.codex/config.toml` only when that user config trusts the home (`trust_level = "trusted"`), because Codex ignores an untrusted project's file; switch a server off with `enabled = false` in its `[mcp_servers.<server>]` table, in the user config or in a trusted home's file.
 A configuration file that is unreadable or not valid fails the check, and the output names only servers, plugins, and file paths, never a URL, header, argument, or token.
 
 Setting `optInOnly: true` keeps every directory that is not mapped inert, which is the safest base for a host shared with other agents.
@@ -62,7 +62,7 @@ A new secondmate cannot be seeded, locally or remotely, until it has a line, eve
 ## Check a secondmate
 
 `bin/fm-secondmate-memory.sh check <id>` runs on the secondmate's own host and checks the runtime, the declared harnesses' hooks, the runtime's effective settings for the home (opt-in, exact bank, `retainSessions`, `writeTools`, token presence), and the server's reachability.
-A `recall-only` or `disabled` secondmate also fails while a Hindsight MCP server or plugin stays available to it.
+A `recall-only` or `disabled` secondmate also fails while a Hindsight MCP server or plugin stays available to it: every declared harness for `recall-only`, and the harness the secondmate runs for `disabled`.
 A `disabled` secondmate passes only when the runtime would stay inert for its home.
 The check needs `node` on the host for every posture.
 The output names each check with paths, bank ids, and booleans only.

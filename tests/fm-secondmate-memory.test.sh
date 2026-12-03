@@ -527,7 +527,8 @@ test_recall_only_refuses_hindsight_mcp() {
   out=$(mem "$w" check mate --offline) && fail "an invalid .claude.json passed"
   assert_contains "$out" "fail mcp claude: $w/u/.claude.json is unreadable" "invalid state file not named"
   claude_state "$w/u" '{}'
-  # Codex: a Hindsight server in config.toml, switched off only for this home.
+  # Codex: a Hindsight server in config.toml. Codex applies a project's
+  # .codex/config.toml only once the user config trusts that project.
   mkdir -p "$w/u/.codex" "$w/m/.codex"
   printf '[mcp_servers.wiki]\ncommand = "wiki"\n\n[mcp_servers.recall_bank]\nurl = "https://hs.example.invalid/mcp/x"\n\n[mcp_servers.recall_bank.http_headers]\nX-Hindsight-Token = "%s"\n' "$TOKEN" >"$w/u/.codex/config.toml"
   out=$(mem "$w" check mate --offline) && fail "recall-only passed with a Codex Hindsight server"
@@ -535,8 +536,11 @@ test_recall_only_refuses_hindsight_mcp() {
   assert_not_contains "$out" 'example.invalid' "the codex server url was printed"
   no_secret "$out" "codex mcp check"
   printf '[mcp_servers.recall_bank]\nenabled = false\n' >"$w/m/.codex/config.toml"
-  out=$(mem "$w" check mate --offline) || fail "a Codex server switched off for the home still refused: $out"
-  assert_contains "$out" 'ok mcp codex:' "switched-off codex server not accepted"
+  out=$(mem "$w" check mate --offline) && fail "an untrusted home's Codex override switched the server off"
+  assert_contains "$out" "fail mcp codex: Hindsight MCP server recall_bank from $w/u/.codex/config.toml" "untrusted override not refused"
+  printf '\n[projects."%s"]\ntrust_level = "trusted"\n' "$(cd "$w/m" && pwd -P)" >>"$w/u/.codex/config.toml"
+  out=$(mem "$w" check mate --offline) || fail "a trusted home's Codex override still refused: $out"
+  assert_contains "$out" 'ok mcp codex:' "trusted home's switched-off codex server not accepted"
   printf 'mcp_servers.other = { command = "hindsight" }\n' >"$w/m/.codex/config.toml"
   out=$(mem "$w" check mate --offline) && fail "an unread mcp_servers form passed"
   assert_contains "$out" "fail mcp codex: $w/m/.codex/config.toml is unreadable or not a form" "unread form not named"
@@ -555,13 +559,21 @@ test_disabled_refuses_hindsight_mcp() {
   declare_mate "$w" 'mate posture=disabled bank=none harnesses=none placement=local'
   mkdir -p "$w/u/.codex"
   printf '[mcp_servers.hindsight]\ncommand = "hs"\n' >"$w/u/.codex/config.toml"
-  # No runtime at all, yet the MCP server alone is a retain path.
-  out=$(mem "$w" check mate --offline) && fail "disabled passed with a Hindsight MCP server"
-  assert_contains "$out" 'fail mcp codex: Hindsight MCP server hindsight' "disabled MCP server not named"
-  out=$(mem "$w" gate mate claude "$w/m" 2>&1) && fail "gate launched a disabled secondmate with a Hindsight MCP server"
+  # A Claude secondmate never loads Codex's servers, but its own count.
+  out=$(mem "$w" check mate --offline) || fail "a Codex server refused a Claude secondmate: $out"
+  claude_state "$w/u" "{\"mcpServers\":{\"memory\":$HS_SERVER}}"
+  out=$(mem "$w" check mate --offline) && fail "disabled passed with a Claude Hindsight MCP server"
+  assert_contains "$out" 'fail mcp claude: Hindsight MCP server memory' "disabled Claude server not named"
+  no_secret "$out" "disabled mcp check"
+  # A Codex secondmate: no runtime at all, yet the MCP server alone is a retain path.
+  printf 'codex\n' >"$w/h/config/secondmate-harness"
+  out=$(mem "$w" check mate --offline) && fail "disabled passed with a Codex Hindsight MCP server"
+  assert_contains "$out" 'fail mcp codex: Hindsight MCP server hindsight' "disabled Codex server not named"
+  assert_not_contains "$out" 'mcp claude' "a Codex secondmate was checked for Claude servers"
+  out=$(mem "$w" gate mate codex "$w/m" 2>&1) && fail "gate launched a disabled secondmate with a Hindsight MCP server"
   printf '[mcp_servers.hindsight]\nenabled = false\n' >"$w/u/.codex/config.toml"
   mem "$w" check mate --offline >/dev/null || fail "a disabled server still refused"
-  pass "disabled refuses a Hindsight MCP server even with no runtime installed"
+  pass "disabled refuses a Hindsight MCP server for the harness it runs, even with no runtime installed"
 }
 
 test_spawn_gate_and_launch_env() {
