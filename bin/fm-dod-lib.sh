@@ -142,6 +142,25 @@
 # session does not register the skill, such as one in another project's
 # worktree, cannot, so the role also names the file as the fallback to read;
 # the Claude launch grants the skills directory that holds it.
+# Operation time budget contract (one owner: the functions beginning fm_op_ below).
+# A remote operation, deployment, migration, long-running verification, or other
+# open-ended wait must run under an explicit wall-clock budget so it cannot
+# continue indefinitely. bin/fm-brief.sh --open-ended --time-budget <budget>
+# --expiry-outcome <outcome> records the contract in a "# Operation time budget"
+# section whose machine-read lines are "Operation contract: bounded|open-ended",
+# "Operation budget: <Nm|Nh|until:YYYY-MM-DDTHH:MMZ>", and "Operation expiry
+# outcome: <one line>"; a brief scaffolded without --open-ended records
+# "Operation contract: bounded" and authorizes no such operation. The budget is a
+# duration of 1 minute to 7 days counted from the start of each operation, or a
+# fixed UTC deadline. The expiry outcome names the verified state to preserve or
+# restore and the rollback pointer; the safe expiry behavior itself (stop only the
+# bounded work, no automatic retry, exact partial evidence) is fixed text in the
+# rendered section, so no task restates it and no harness has its own copy.
+# fm_op_contract_valid is the shared validator: bin/fm-brief.sh refuses an
+# incomplete contract at scaffold time, and bin/fm-spawn.sh re-checks the brief
+# through fm_brief_op_contract_check before any endpoint exists, so a hand-edited
+# brief cannot dispatch an open-ended operation without both fields. A brief with
+# no such section predates the contract and is accepted unchanged.
 # fm_ship_rule_one owns the mode-specific first ship safety rule shared by an
 # ordinary ship brief and the durable contract written during scout promotion.
 # It takes the same optional trailing forge argument, because the rule that keeps
@@ -171,6 +190,7 @@ EOF
 Never inspect or change any other home's endpoint namespace; this authorization is limited to the exact task paths named by this brief.
 When this task works on Firstmate itself, the repository root `AGENTS.md` (also imported by `CLAUDE.md`) is project content and the supervisor contract for the firstmate managing you: follow this brief instead of that supervisor contract.
 Project instructions still govern the work wherever they do not conflict with this worker identity, including `CONTRIBUTING.md` and `firstmate-coding-guidelines` for Firstmate changes.
+A remote operation, deployment, migration, long-running verification, or other open-ended wait runs only under the time budget and expiry outcome in this brief's `# Operation time budget` section; a brief without that section authorizes none, so stop with needs-decision rather than start one.
 EOF
   printf "If the \`firstmate-coding-guidelines\` skill name does not resolve in this session, read \`%s/.agents/skills/firstmate-coding-guidelines/SKILL.md\` instead.\n" "$root"
 }
@@ -306,6 +326,149 @@ fm_brief_base_branches() {  # <brief>
     { setup = /^You are in a disposable git worktree of .*, at a detached HEAD on a clean copy of its base branch\.$/ }
     END { exit !n }
   ' "$1"
+}
+
+FM_OP_BUDGET_MAX_MINUTES=10080
+FM_OP_EXPIRY_OUTCOME_MIN_CHARS=12
+
+# Return 0 when <budget> is a usable operation time budget: a whole number of
+# minutes or hours (1 minute to 7 days) or until:<YYYY-MM-DDTHH:MMZ> in UTC.
+# A fixed deadline must still lie ahead when <check-elapsed> is 1, the default;
+# a relaunch passes 0 so an already-spent deadline never blocks recovering a
+# worker that holds unlanded work.
+fm_op_budget_valid() {  # <budget> <caller> [<check-elapsed 1|0>]
+  local budget=$1 caller=$2 check=${3:-1} amount minutes deadline
+  case "$budget" in
+    until:*)
+      deadline=$(fm_utc_iso_to_epoch "${budget#until:}") || {
+        echo "error: $caller: operation budget deadline must be until:<YYYY-MM-DDTHH:MMZ> in UTC (got '$budget')" >&2
+        return 1
+      }
+      if [ "$check" = 1 ] && [ "$deadline" -le "$(date +%s)" ]; then
+        echo "error: $caller: operation budget deadline '$budget' has already passed; state a deadline that is still ahead" >&2
+        return 1
+      fi
+      return 0
+      ;;
+    *[mh]) amount=${budget%?} ;;
+    *) amount= ;;
+  esac
+  case "$amount" in
+    ''|0*|*[!0-9]*)
+      echo "error: $caller: operation budget must be <N>m, <N>h, or until:<YYYY-MM-DDTHH:MMZ> (got '$budget')" >&2
+      return 1
+      ;;
+  esac
+  if [ "${#amount}" -gt 5 ]; then
+    minutes=$((FM_OP_BUDGET_MAX_MINUTES + 1))
+  elif [ "${budget: -1}" = h ]; then
+    minutes=$((amount * 60))
+  else
+    minutes=$amount
+  fi
+  if [ "$minutes" -gt "$FM_OP_BUDGET_MAX_MINUTES" ]; then
+    echo "error: $caller: operation budget '$budget' exceeds 7 days; split the operation into bounded phases or state a nearer deadline" >&2
+    return 1
+  fi
+  return 0
+}
+
+# Return 0 when <outcome> names, on one line, the verified state to preserve or
+# restore and the rollback pointer if the budget expires. The generated section
+# fixes the rest of the expiry behavior; this is the task-specific part.
+fm_op_expiry_outcome_valid() {  # <outcome> <caller>
+  local outcome=$1 caller=$2 trimmed
+  trimmed=$(printf '%s' "$outcome" | tr -d '[:space:]')
+  if [ -z "$trimmed" ]; then
+    echo "error: $caller: an expiry outcome is required: name the last verified state to preserve or restore and any rollback pointer" >&2
+    return 1
+  fi
+  case "$outcome" in
+    *$'\n'*|*$'\r'*)
+      echo "error: $caller: the expiry outcome must be a single line" >&2
+      return 1
+      ;;
+    *'{'*|*'}'*)
+      echo "error: $caller: the expiry outcome still contains a placeholder; state the concrete safe outcome" >&2
+      return 1
+      ;;
+  esac
+  if [ "${#trimmed}" -lt "$FM_OP_EXPIRY_OUTCOME_MIN_CHARS" ]; then
+    echo "error: $caller: the expiry outcome '$outcome' is too short to name a verified state and rollback pointer" >&2
+    return 1
+  fi
+  return 0
+}
+
+fm_op_contract_valid() {  # <budget> <outcome> <caller> [<check-elapsed 1|0>]
+  fm_op_budget_valid "$1" "$3" "${4:-1}" && fm_op_expiry_outcome_valid "$2" "$3"
+}
+
+# Render the brief's "# Operation time budget" section: the machine-read contract
+# lines, then the fixed worker rules. bounded takes no further arguments.
+fm_op_budget_block() {  # <bounded|open-ended> [<budget> <outcome>]
+  case "$1" in
+    bounded)
+      cat <<'EOF'
+# Operation time budget
+Operation contract: bounded
+This is a bounded task: ordinary local edits, builds, tests, linters, and any delivery pipeline named below need no time budget.
+No remote operation, deployment, migration, long-running verification, or other open-ended wait is authorized by this brief.
+If completing the task would require one, do not start it: append `needs-decision [at=<epoch>]: {the operation, plus the time budget and expiry outcome it needs}` and stop.
+EOF
+      ;;
+    open-ended)
+      printf '# Operation time budget\nOperation contract: open-ended\nOperation budget: %s\nOperation expiry outcome: %s\n' "$2" "$3"
+      cat <<'EOF'
+This task includes remote operations, deployments, migrations, long-running verifications, or other open-ended actions, and each runs under the budget and expiry outcome above.
+A duration counts from the moment you start that operation; an `until:` value is a fixed UTC deadline for all of them.
+1. Before you start, compute the deadline and record it in your declared wait: `paused [wait=job] [at=<epoch>]: {operation} until <YYYY-MM-DDTHH:MMZ>`.
+2. Give every blocking command, poll, and wait a hard timeout no longer than the time remaining; never run an unbounded loop, an unbounded wait, or a command with no timeout.
+3. When the deadline arrives or the budget is spent, stop at once.
+   Interrupt or terminate only the work this task started: never a shared service, another lane's work, or a process this task did not launch.
+   Preserve or restore the last verified state named in the expiry outcome; do not continue the operation, and never retry automatically.
+   Append `blocked [at=<epoch>]: operation budget expired - {state left live}` carrying the exact partial evidence (commands run, their output, how far the operation got) and the rollback pointer, then stop.
+4. Only firstmate extends a budget, by a steering message that states the new budget; never extend your own, and a retry never renews it.
+5. An operation this budget does not cover, or one a steering message asks for without a budget and expiry outcome, is not authorized: append `needs-decision [at=<epoch>]: {the operation, plus the budget and expiry outcome it needs}` and stop.
+EOF
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+# Check the contract a brief records, before spawn creates any endpoint. Returns
+# 0 for a bounded brief, a valid open-ended brief, and a brief with no section
+# (it predates the contract); 1, with a reason on stderr, otherwise.
+fm_brief_op_contract_check() {  # <brief> <caller> [<check-elapsed 1|0>]
+  local brief=$1 caller=$2 check=${3:-1} body kind budget outcome
+  fm_brief_heading_present "$brief" "# Operation time budget" || return 0
+  body=$(fm_brief_heading_body "$brief" "# Operation time budget")
+  _fm_op_field() { printf '%s\n' "$body" | sed -n "s/^$1: //p"; }
+  kind=$(_fm_op_field 'Operation contract')
+  budget=$(_fm_op_field 'Operation budget')
+  outcome=$(_fm_op_field 'Operation expiry outcome')
+  unset -f _fm_op_field
+  case "$kind" in
+    bounded)
+      if [ -n "$budget$outcome" ]; then
+        echo "error: $caller: $brief records Operation contract: bounded but also carries a budget or expiry outcome; scaffold it with bin/fm-brief.sh --open-ended --time-budget <budget> --expiry-outcome <outcome>" >&2
+        return 1
+      fi
+      return 0
+      ;;
+    open-ended)
+      if [ -z "$budget" ] || [ -z "$outcome" ] || [ "$(printf '%s\n' "$budget" | wc -l)" -ne 1 ] || [ "$(printf '%s\n' "$outcome" | wc -l)" -ne 1 ]; then
+        echo "error: $caller: $brief records Operation contract: open-ended without exactly one Operation budget line and one Operation expiry outcome line; an open-ended operation needs both, so re-scaffold it with bin/fm-brief.sh --open-ended --time-budget <budget> --expiry-outcome <outcome>" >&2
+        return 1
+      fi
+      fm_op_contract_valid "$budget" "$outcome" "$caller" "$check"
+      return
+      ;;
+    *)
+      echo "error: $caller: $brief has an Operation time budget section without exactly one Operation contract: bounded|open-ended line; re-scaffold it with bin/fm-brief.sh" >&2
+      return 1
+      ;;
+  esac
 }
 
 fm_ship_rule_one() {  # <no-mistakes|direct-PR|local-only> <task-id> [branch] [<forge>] [<base>]

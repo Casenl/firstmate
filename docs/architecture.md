@@ -418,6 +418,18 @@ The [`secondmate-provisioning` skill](../.agents/skills/secondmate-provisioning/
 
 The `data/secondmates.md` line contract is owned by the [`secondmate-provisioning` skill](../.agents/skills/secondmate-provisioning/SKILL.md#routing-table), and the secondmate environment variables are documented in [configuration.md](configuration.md).
 
+## Open-ended operations carry a time budget
+
+A remote operation, deployment, migration, long-running verification, or any other action that can wait, poll, or run without a natural end must run under an explicit wall-clock budget, so it cannot continue indefinitely.
+Firstmate classifies every ship and scout task at intake; a task that includes such an operation is scaffolded with `bin/fm-brief.sh --open-ended --time-budget <budget> --expiry-outcome <outcome>`, which refuses to write the brief unless both values are present and usable.
+The budget is a whole number of minutes or hours up to 7 days, counted from the start of each operation, or a fixed UTC deadline; the expiry outcome names, on one line, the verified state to preserve or restore and the rollback pointer.
+Every generated ship and scout brief records the decision in an `# Operation time budget` section, and a brief scaffolded without `--open-ended` records a bounded task that authorizes no such operation, so an unplanned operation stops the worker with a decision request instead of running unbounded.
+Ordinary edits, builds, tests, linters, and the delivery pipeline are bounded work and need no budget.
+At expiry the worker interrupts or terminates only the work its task started, preserves or restores the last verified state, never retries automatically, and reports the exact partial evidence and rollback pointer; only firstmate extends a budget.
+`bin/fm-spawn.sh` re-checks the brief before any endpoint exists and refuses an open-ended contract that lacks either field, so a hand-edited brief cannot dispatch one; a brief from before the contract and a bounded brief launch unchanged.
+A secondmate charter carries the same rule for the work it is routed, and a steer or routed request that commissions an operation later states the budget and expiry outcome itself.
+The contract has one owner, [`bin/fm-dod-lib.sh`](../bin/fm-dod-lib.sh), whose rendered section and fixed worker rules are the same for every worker runtime, local or remote, so no harness has its own copy; its header and `bin/fm-brief.sh --help` own the exact fields and flags.
+
 ## Delivery modes are explicit per task
 
 `no-mistakes` tasks run the full validation pipeline, `direct-PR` tasks open PRs without that pipeline, and `local-only` tasks stay local until firstmate performs an approved fast-forward merge.

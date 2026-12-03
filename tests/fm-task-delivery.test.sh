@@ -1974,7 +1974,100 @@ EOF
   pass "fm-project-mode: --branch-prefix resolves order-independently and defaults to the legacy fm/ prefix"
 }
 
+# An open-ended operation (bin/fm-dod-lib.sh's operation time budget contract)
+# must reach a worker with both a budget and an expiry outcome, whichever runtime
+# launches it; a bounded or pre-contract brief launches exactly as before.
+test_spawn_enforces_the_operation_time_budget_contract() {
+  local rec home proj fakebin id out status brief kind runtime outcome='restore the previous release symlink; rollback pointer releases/41'
+  rec=$(make_home op-budget)
+  IFS='|' read -r home proj fakebin <<EOF
+$rec
+EOF
+  # A bounded ship, a bounded scout, and a hand-written pre-contract brief all launch past the check.
+  id=op-bounded-ship
+  FM_HOME="$home" "$BRIEF" "$id" proj --mode direct-PR >/dev/null 2>&1 || fail "bounded ship brief should scaffold"
+  fill_brief_subsections "$home/data/$id/brief.md" "Fix a typo." "Edit one file."
+  out=$(run_spawn "$home" "$fakebin" "$id" "$proj" claude --mode direct-PR --yolo off)
+  assert_not_contains "$out" "Operation" "a bounded ship brief was refused by the operation budget check"
+  assert_grep "Operation contract: bounded" "$home/data/$id/launch-brief.md" "the bounded contract did not reach the launch brief"
+  id=op-bounded-scout
+  FM_HOME="$home" "$BRIEF" "$id" proj --scout >/dev/null 2>&1 || fail "bounded scout brief should scaffold"
+  fill_brief_subsections "$home/data/$id/brief.md" "Look into a bug." "Read the code."
+  out=$(run_spawn "$home" "$fakebin" "$id" "$proj" claude --scout)
+  assert_not_contains "$out" "Operation" "a bounded scout brief was refused by the operation budget check"
+  id=op-legacy
+  write_brief "$home" "$id" direct-PR
+  out=$(run_spawn "$home" "$fakebin" "$id" "$proj" claude --mode direct-PR --yolo off)
+  assert_not_contains "$out" "Operation" "a brief from before the contract was refused"
+  assert_not_contains "$(cat "$home/data/$id/launch-brief.md")" "Operation contract:" "a pre-contract brief gained a machine contract line"
+  assert_contains "$(cat "$home/data/$id/launch-brief.md")" "a brief without that section authorizes none" \
+    "a pre-contract launch brief does not withhold budgetless operations"
+
+  # A complete open-ended brief launches on both the Claude and the Codex adapters with one identical contract.
+  for kind in ship scout; do
+    id=op-open-$kind
+    if [ "$kind" = ship ]; then
+      FM_HOME="$home" "$BRIEF" "$id" proj --mode direct-PR --open-ended --time-budget 45m --expiry-outcome "$outcome" >/dev/null 2>&1 \
+        || fail "open-ended ship brief should scaffold"
+    else
+      FM_HOME="$home" "$BRIEF" "$id" proj --scout --open-ended --time-budget 45m --expiry-outcome "$outcome" >/dev/null 2>&1 \
+        || fail "open-ended scout brief should scaffold"
+    fi
+    fill_brief_subsections "$home/data/$id/brief.md" "Deploy the release and verify it." "Use the staging host."
+    for runtime in claude codex; do
+      if [ "$kind" = ship ]; then
+        out=$(run_spawn "$home" "$fakebin" "$id" "$proj" "$runtime" --mode direct-PR --yolo off)
+      else
+        out=$(run_spawn "$home" "$fakebin" "$id" "$proj" "$runtime" --scout)
+      fi
+      assert_not_contains "$out" "Operation" "a complete open-ended $kind brief was refused on $runtime"
+      brief="$home/data/$id/launch-brief.md"
+      assert_grep "Operation budget: 45m" "$brief" "$kind launch brief on $runtime lost the budget"
+      assert_grep "Operation expiry outcome: $outcome" "$brief" "$kind launch brief on $runtime lost the expiry outcome"
+      sed -n '/^# Operation time budget$/,/^# Setup$/p' "$brief" > "$home/data/$id/section.$runtime"
+    done
+    cmp -s "$home/data/$id/section.claude" "$home/data/$id/section.codex" \
+      || fail "the $kind operation contract differs between the Claude and Codex launches"
+  done
+
+  # Dropping either field, or leaving a spent or unusable budget, refuses the spawn before any task record exists.
+  for kind in ship scout; do
+    local drop
+    for drop in 'budget|/^Operation budget: /d' 'outcome|/^Operation expiry outcome: /d' \
+      'empty outcome|s/^Operation expiry outcome: .*/Operation expiry outcome: /' \
+      'bad budget|s/^Operation budget: .*/Operation budget: forever/' \
+      'spent deadline|s/^Operation budget: .*/Operation budget: until:2000-01-01T00:00Z/' \
+      'duplicate budget|/^Operation budget: /p' \
+      'unknown contract|s/^Operation contract: .*/Operation contract: whenever/'; do
+      id="op-tampered-$kind-${drop%%|*}"
+      id=${id// /-}
+      if [ "$kind" = ship ]; then
+        FM_HOME="$home" "$BRIEF" "$id" proj --mode direct-PR --open-ended --time-budget 45m --expiry-outcome "$outcome" >/dev/null 2>&1 \
+          || fail "open-ended ship brief should scaffold"
+      else
+        FM_HOME="$home" "$BRIEF" "$id" proj --scout --open-ended --time-budget 45m --expiry-outcome "$outcome" >/dev/null 2>&1 \
+          || fail "open-ended scout brief should scaffold"
+      fi
+      fill_brief_subsections "$home/data/$id/brief.md" "Migrate the database." "Use the staging host."
+      sed -i.bak "${drop#*|}" "$home/data/$id/brief.md" && rm -f "$home/data/$id/brief.md.bak"
+      status=0
+      if [ "$kind" = ship ]; then
+        out=$(run_spawn "$home" "$fakebin" "$id" "$proj" claude --mode direct-PR --yolo off) || status=$?
+      else
+        out=$(run_spawn "$home" "$fakebin" "$id" "$proj" claude --scout) || status=$?
+      fi
+      [ "$status" -ne 0 ] || fail "a $kind brief with a tampered contract (${drop%%|*}) was not refused"
+      assert_contains "$out" "fm-spawn.sh" "the $kind refusal (${drop%%|*}) did not come from the spawn check"
+      assert_contains "$out" "peration" "the $kind refusal (${drop%%|*}) did not name the operation contract"
+      assert_absent "$home/state/$id.meta" "the refused $kind spawn (${drop%%|*}) wrote task metadata"
+      assert_absent "$home/data/$id/launch-brief.md" "the refused $kind spawn (${drop%%|*}) rendered a launch brief"
+    done
+  done
+  pass "fm-spawn: an open-ended contract needs both fields on every runtime, bounded and pre-contract briefs are untouched"
+}
+
 test_ship_spawn_requires_a_valid_delivery_contract
+test_spawn_enforces_the_operation_time_budget_contract
 test_scout_and_secondmate_refuse_delivery_flags
 test_spawn_refuses_a_brief_mode_mismatch
 test_spawn_notices_a_rigor_downgrade_against_the_registry

@@ -1747,7 +1747,131 @@ test_crewmate_scaffolds_forbid_pool_administration() {
   pass "fm-brief.sh: every crewmate scaffold forbids administering the shared worktree pool"
 }
 
+# An open-ended operation (remote operation, deployment, migration, long-running
+# verification) cannot be commissioned without BOTH a wall-clock budget and an
+# expiry outcome, on ship and scout briefs alike. Every brief records the
+# decision, so an unrelated bounded task keeps working and carries no budget.
+test_open_ended_contract_requires_budget_and_expiry_outcome() {
+  local home kind id n=0 status out case_flags outcome_ok='restore the previous release symlink; rollback pointer is releases/41'
+  home="$TMP_ROOT/open-ended-home"
+  mkdir -p "$home/data"
+  for kind in ship scout; do
+    local -a base=(firstmate)
+    if [ "$kind" = ship ]; then base+=(--mode direct-PR); else base+=(--scout); fi
+    local -a cases=(
+      "missing both|--open-ended"
+      "missing outcome|--open-ended --time-budget 45m"
+      "missing budget|--open-ended --expiry-outcome $outcome_ok"
+      "budget without declaration|--time-budget 45m --expiry-outcome $outcome_ok"
+      "outcome without declaration|--expiry-outcome $outcome_ok"
+    )
+    for case_def in "${cases[@]}"; do
+      n=$((n + 1))
+      id="brief-open-ended-refused-$kind-$n"
+      read -r -a case_flags <<< "${case_def#*|}"
+      status=0; out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" "${base[@]}" "${case_flags[@]}" 2>&1) || status=$?
+      expect_code 1 "$status" "$kind brief (${case_def%%|*}) must be refused"
+      assert_absent "$home/data/$id/brief.md" "$kind brief (${case_def%%|*}) was written despite the refusal"
+    done
+    for case_def in "forever" "0m" "05m" "45" "169h" "99999m" "until:2000-01-01T00:00Z" "until:soon"; do
+      n=$((n + 1))
+      id="brief-open-ended-bad-budget-$kind-$n"
+      status=0; out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" "${base[@]}" --open-ended --time-budget "$case_def" --expiry-outcome "$outcome_ok" 2>&1) || status=$?
+      expect_code 1 "$status" "$kind brief with budget '$case_def' must be refused"
+      assert_contains "$out" "operation budget" "$kind refusal for '$case_def' did not name the operation budget"
+      assert_absent "$home/data/$id/brief.md" "$kind brief with budget '$case_def' was written"
+    done
+    for case_def in "" "   " "none" "{TBD}" "restore it
+and report"; do
+      n=$((n + 1))
+      id="brief-open-ended-bad-outcome-$kind-$n"
+      status=0; out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" "${base[@]}" --open-ended --time-budget 45m --expiry-outcome "$case_def" 2>&1) || status=$?
+      expect_code 1 "$status" "$kind brief with expiry outcome '$case_def' must be refused"
+      assert_contains "$out" "expiry outcome" "$kind refusal for outcome '$case_def' did not name the expiry outcome"
+      assert_absent "$home/data/$id/brief.md" "$kind brief with expiry outcome '$case_def' was written"
+    done
+  done
+  pass "fm-brief.sh: --open-ended refuses a missing or unusable budget or expiry outcome, and either value alone"
+}
+
+assert_line() {  # <line> <file> <msg>
+  grep -Fx -- "$1" "$2" >/dev/null || fail "$3"
+}
+
+op_section() {  # <brief>
+  sed -n '/^# Operation time budget$/,/^# Setup$/p' "$1" | sed '$d'
+}
+
+test_open_ended_contract_renders_one_section_for_every_kind() {
+  local home brief ship scout outcome='restore the previous release symlink; rollback pointer is releases/41'
+  home="$TMP_ROOT/open-ended-render-home"
+  mkdir -p "$home/data"
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" oe-ship firstmate --mode direct-PR \
+    --open-ended --time-budget 45m --expiry-outcome "$outcome" >/dev/null 2>&1 || fail "open-ended ship brief did not scaffold"
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" oe-scout firstmate --scout \
+    --open-ended --time-budget=45m --expiry-outcome="$outcome" >/dev/null 2>&1 || fail "open-ended scout brief did not scaffold"
+  for brief in "$home/data/oe-ship/brief.md" "$home/data/oe-scout/brief.md"; do
+    assert_line "Operation contract: open-ended" "$brief" "open-ended brief missing its contract line"
+    assert_line "Operation budget: 45m" "$brief" "open-ended brief missing its budget line"
+    assert_line "Operation expiry outcome: $outcome" "$brief" "open-ended brief missing its expiry outcome line"
+    assert_grep "nterrupt or terminate only the work this task started" "$brief" \
+      "open-ended brief lost the bounded-termination rule"
+    assert_grep "never retry automatically" "$brief" "open-ended brief lost the no-automatic-retry rule"
+    assert_grep "the rollback pointer" "$brief" "open-ended brief lost the partial-evidence and rollback-pointer report"
+    assert_grep "Only firstmate extends a budget" "$brief" "open-ended brief lost the extension rule"
+    assert_no_grep "Operation contract: bounded" "$brief" "open-ended brief also records a bounded contract"
+  done
+  ship=$(op_section "$home/data/oe-ship/brief.md")
+  scout=$(op_section "$home/data/oe-scout/brief.md")
+  [ -n "$ship" ] || fail "the open-ended ship section could not be extracted"
+  [ "$ship" = "$scout" ] || fail "ship and scout briefs render different operation contract text"
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" oe-future firstmate --scout \
+    --open-ended --time-budget until:2099-01-01T00:00Z --expiry-outcome "$outcome" >/dev/null 2>&1 \
+    || fail "an open-ended brief with a future UTC deadline did not scaffold"
+  assert_line "Operation budget: until:2099-01-01T00:00Z" "$home/data/oe-future/brief.md" "deadline budget was not recorded"
+  pass "fm-brief.sh: --open-ended records the contract and the same fixed worker rules for ship and scout"
+}
+
+test_bounded_brief_records_no_budget_and_authorizes_no_operation() {
+  local home kind brief
+  home="$TMP_ROOT/bounded-home"
+  mkdir -p "$home/data"
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" bounded-ship firstmate --mode no-mistakes >/dev/null 2>&1 || fail "bounded ship brief did not scaffold"
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" bounded-scout firstmate --scout >/dev/null 2>&1 || fail "bounded scout brief did not scaffold"
+  for kind in ship scout; do
+    brief="$home/data/bounded-$kind/brief.md"
+    assert_line "Operation contract: bounded" "$brief" "$kind brief without --open-ended did not record a bounded contract"
+    assert_no_regex "^Operation budget:" "$brief" "bounded $kind brief carries a budget line"
+    assert_no_regex "^Operation expiry outcome:" "$brief" "bounded $kind brief carries an expiry outcome line"
+    assert_grep "ordinary local edits, builds, tests, linters" "$brief" "bounded $kind brief does not exempt ordinary work"
+    assert_grep "authorized by this brief" "$brief" "bounded $kind brief does not withhold open-ended operations"
+  done
+  pass "fm-brief.sh: a bounded task needs no budget and the brief authorizes no open-ended operation"
+}
+
+test_secondmate_charter_carries_the_operation_budget_rule_and_refuses_flags() {
+  local home brief status=0
+  home="$TMP_ROOT/charter-op-budget-home"
+  mkdir -p "$home/data"
+  FM_SECONDMATE_CHARTER='Supervise the alpha domain.' FM_HOME="$home" \
+    "$ROOT/bin/fm-brief.sh" op-charter --secondmate alpha >/dev/null 2>&1 || fail "secondmate charter did not scaffold"
+  brief="$home/data/op-charter/brief.md"
+  assert_line "# Operation time budgets" "$brief" "charter missing the operation time budget rule"
+  assert_grep "never started without a wall-clock time budget and an expiry outcome" "$brief" "charter does not forbid a budgetless operation"
+  assert_grep "bin/fm-brief.sh --open-ended --time-budget" "$brief" "charter does not name the scaffold for its own crewmates"
+  assert_no_regex "^Operation contract:" "$brief" "a charter must not carry a machine contract line"
+  FM_SECONDMATE_CHARTER=x FM_HOME="$home" "$ROOT/bin/fm-brief.sh" op-charter-flag --secondmate alpha --open-ended \
+    --time-budget 45m --expiry-outcome 'restore the previous release symlink' >/dev/null 2>&1 || status=$?
+  expect_code 1 "$status" "a secondmate charter must refuse --open-ended"
+  assert_absent "$home/data/op-charter-flag/brief.md" "the refused charter was still written"
+  pass "fm-brief.sh: a secondmate charter carries the budget rule for routed work and refuses the per-task flags"
+}
+
 test_script_parses
+test_open_ended_contract_requires_budget_and_expiry_outcome
+test_open_ended_contract_renders_one_section_for_every_kind
+test_bounded_brief_records_no_budget_and_authorizes_no_operation
+test_secondmate_charter_carries_the_operation_budget_rule_and_refuses_flags
 test_no_heredoc_in_command_substitution
 test_help_includes_entire_header
 test_ship_modes_generate_clean_briefs

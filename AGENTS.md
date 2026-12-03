@@ -200,6 +200,9 @@ For a ship task whose project is this firstmate repository, pass the project dir
 On a `no-mistakes-prod-only` project, classify the task's surface: internal-only tooling, automation, contributor or operator process, and release or submission work ships `direct-PR`, while product-facing, mixed, and uncertain work ships `no-mistakes`; never infer internal-only from file location or project name.
 An unregistered project or absent registry resolves to `no-mistakes` with yolo off, and the registration gap goes to the captain.
 Record the resulting mode, `yolo` merge posture, and the one-line reason for any deviation in the backlog item note.
+Classify every ship and scout task for open-ended operations: remote operations, deployments, migrations, long-running verifications, or any wait or poll with no natural end.
+When the task includes one, state a wall-clock budget and the safe expiry outcome at intake with `bin/fm-brief.sh --open-ended --time-budget <budget> --expiry-outcome <outcome>`, and put both in any later steer or secondmate request that commissions one.
+`bin/fm-dod-lib.sh` owns the contract and `bin/fm-spawn.sh` refuses an incomplete one; ordinary bounded coding tasks need none, so never invent a budget for them.
 
 Treat file or subsystem overlap as a risk signal rather than an automatic reason to wait, and dispatch isolated work immediately with no concurrency cap when each change can be independently implemented and validated and the selected delivery path can reconcile ordinary rebases or conflicts.
 A project's declared machine capacity (`config/project-capacity`) still bounds that dispatch: a spawn beyond it exits 75 without launching, and its item stays queued rather than blocked.
