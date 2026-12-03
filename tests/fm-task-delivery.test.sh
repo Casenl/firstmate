@@ -2035,6 +2035,7 @@ EOF
     local drop
     for drop in 'budget|/^Operation budget: /d' 'outcome|/^Operation expiry outcome: /d' \
       'empty outcome|s/^Operation expiry outcome: .*/Operation expiry outcome: /' \
+      'filler outcome|s/^Operation expiry outcome: .*/Operation expiry outcome: n\/a/' \
       'bad budget|s/^Operation budget: .*/Operation budget: forever/' \
       'spent deadline|s/^Operation budget: .*/Operation budget: until:2000-01-01T00:00Z/' \
       'duplicate budget|/^Operation budget: /p' \

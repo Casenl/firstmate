@@ -152,8 +152,9 @@
 # outcome: <one line>"; a brief scaffolded without --open-ended records
 # "Operation contract: bounded" and authorizes no such operation. The budget is a
 # whole number of minutes or hours, at least 1, counted from the start of each operation, or a
-# fixed UTC deadline. The expiry outcome names the verified state to preserve or
-# restore and the rollback pointer; the safe expiry behavior itself (stop only the
+# fixed UTC deadline. The expiry outcome names, on one line, the verified state to
+# preserve or restore and the rollback pointer; an empty value, a {placeholder},
+# or a filler word (none, tbd, todo, n/a, na, -) is refused; the safe expiry behavior itself (stop only the
 # bounded work, no automatic retry, exact partial evidence) is fixed text in the
 # rendered section, so no task restates it and no harness has its own copy.
 # fm_op_contract_valid is the shared validator: bin/fm-brief.sh refuses an
@@ -366,16 +367,22 @@ fm_op_expiry_outcome_valid() {  # <outcome> <caller>
   local outcome=$1 caller=$2 trimmed
   trimmed=$(printf '%s' "$outcome" | tr -d '[:space:]')
   if [ -z "$trimmed" ]; then
-    echo "error: $caller: an expiry outcome is required: name the last verified state to preserve or restore and any rollback pointer" >&2
+    echo "error: $caller: an operation expiry outcome is required: name the last verified state to preserve or restore and any rollback pointer" >&2
     return 1
   fi
   case "$outcome" in
     *$'\n'*|*$'\r'*)
-      echo "error: $caller: the expiry outcome must be a single line" >&2
+      echo "error: $caller: the operation expiry outcome must be a single line" >&2
       return 1
       ;;
     *'{'*|*'}'*)
-      echo "error: $caller: the expiry outcome still contains a placeholder; state the concrete safe outcome" >&2
+      echo "error: $caller: the operation expiry outcome still contains a placeholder; state the concrete safe outcome" >&2
+      return 1
+      ;;
+  esac
+  case "$(printf '%s' "$outcome" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')" in
+    none|tbd|todo|n/a|na|-)
+      echo "error: $caller: the operation expiry outcome '$outcome' is a placeholder; state the concrete safe outcome" >&2
       return 1
       ;;
   esac

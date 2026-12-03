@@ -1781,7 +1781,7 @@ test_open_ended_contract_requires_budget_and_expiry_outcome() {
       assert_contains "$out" "operation budget" "$kind refusal for '$case_def' did not name the operation budget"
       assert_absent "$home/data/$id/brief.md" "$kind brief with budget '$case_def' was written"
     done
-    for case_def in "" "   " "{TBD}" "restore it
+    for case_def in "" "   " "none" " TBD " "todo" "N/A" "na" "-" "{TBD}" "restore it
 and report"; do
       n=$((n + 1))
       id="brief-open-ended-bad-outcome-$kind-$n"

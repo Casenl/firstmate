@@ -841,7 +841,7 @@ test_operation_budget_and_outcome_validation() {
   for o in "$o" 'revert to v41'; do
     fm_op_expiry_outcome_valid "$o" t 2>/dev/null || fail "outcome '$o' should be usable"
   done
-  for o in '' '   ' '{outcome}' 'restore {state} and report' $'restore it\nand report'; do
+  for o in '' '   ' none ' TBD ' todo 'N/A' na - '{outcome}' 'restore {state} and report' $'restore it\nand report'; do
     fm_op_expiry_outcome_valid "$o" t 2>/dev/null && fail "outcome '$o' should be refused"
   done
   fm_op_contract_valid 45m 'restore the previous release symlink' t 2>/dev/null || fail "a complete contract should be valid"
@@ -870,6 +870,12 @@ Operation budget: 45m")" t 2>/dev/null && fail "a bounded brief carrying a budge
 Operation budget: 45m
 Operation expiry outcome: $ok")
   fm_brief_op_contract_check "$f" t 2>/dev/null || fail "a complete open-ended brief must be accepted"
+  fm_brief_op_contract_check "$(op_brief op-short-outcome "Operation contract: open-ended
+Operation budget: 45m
+Operation expiry outcome: revert to v41")" t 2>/dev/null || fail "a short concrete expiry outcome must be accepted"
+  fm_brief_op_contract_check "$(op_brief op-filler-outcome "Operation contract: open-ended
+Operation budget: 45m
+Operation expiry outcome: TBD")" t 2>/dev/null && fail "a filler expiry outcome must be refused"
   fm_brief_op_contract_check "$(op_brief op-no-budget "Operation contract: open-ended
 Operation expiry outcome: $ok")" t 2>/dev/null && fail "open-ended without a budget must be refused"
   fm_brief_op_contract_check "$(op_brief op-no-outcome "Operation contract: open-ended
