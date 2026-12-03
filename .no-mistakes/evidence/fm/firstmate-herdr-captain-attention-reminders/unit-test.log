@@ -1,0 +1,16 @@
+1..14
+ok - absent flag notifies nothing and reads nothing
+ok - decisions, blockers, relayed holds, PRs, and ready branches are classified; waits, deferrals, yolo, mates, and merged PRs are not
+ok - a recorded PR counts only once the newest worker line is done
+ok - a backlog captain hold is one item for its task, and a deferred hold joins on its date
+ok - an item is reminded after one interval and then exactly once per interval
+ok - due items share one concise notification
+ok - first-seen and last-reminded times survive watcher restarts
+ok - the 06:00-22:00 local-time window is start-inclusive and end-exclusive
+ok - outside the window nothing is sent and the first open minute catches up
+ok - an away record holds reminders while quiet mode still reminds
+ok - a resolved item is dropped at once and a reopen starts its own schedule
+ok - a failed notification is retried after the retry window, not marked reminded
+ok - a shown:false reply counts as not delivered and is retried after the retry window
+ok - the actual watcher reminds once and keeps blocking without a wake
+FM_TEST_COMPLETE

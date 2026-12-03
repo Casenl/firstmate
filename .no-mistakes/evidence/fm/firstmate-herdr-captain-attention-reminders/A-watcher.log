@@ -1,0 +1,2 @@
+check: rearm-resurface
+watcher exit=0
