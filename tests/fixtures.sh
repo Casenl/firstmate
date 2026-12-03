@@ -419,8 +419,32 @@ make_spawn_fakebin() {
 # CLAUDE_CONFIG_DIR, ...) are inherited. Does not add --mode/--yolo; ship tests
 # that need a delivery contract pass those flags themselves.
 fm_test_run_spawn() {
-  local home=$1 pane=$2 fakebin=$3
+  local home=$1 pane=$2 fakebin=$3 project_arg project_name arg task_id secondmate=0 relaunch=0
   shift 3
+  task_id=${1:-}
+  for arg in "$@"; do
+    [ "$arg" != --secondmate ] || secondmate=1
+    [ "$arg" != --relaunch ] || relaunch=1
+  done
+  # Production now refuses every unknown project worktree. Shared spawn
+  # fixtures are memory-neutral, so give their ordinary project an explicit
+  # disabled declaration unless the case supplied a posture of its own.
+  if [ "$secondmate" -eq 0 ]; then
+    if [ "$relaunch" -eq 1 ]; then
+      project_arg=$(sed -n 's/^project=//p' "$home/state/$task_id.meta" 2>/dev/null | head -n 1)
+    elif [ "$#" -ge 2 ]; then
+      project_arg=$2
+    else
+      project_arg=
+    fi
+    project_name=${project_arg%/}
+    project_name=${project_name##*/}
+    if [ -n "$project_name" ] &&
+      ! grep -q "^project:$project_name " "$home/config/hindsight-memory" 2>/dev/null; then
+      printf 'project:%s posture=disabled bank=none harnesses=none cadence=none retain=none seed=off\n' "$project_name" \
+        >>"$home/config/hindsight-memory"
+    fi
+  fi
   # A claude spawn pre-registers workspace trust in the launching user's own
   # store (bin/fm-claude-trust.sh), so every spawn here runs against a throwaway
   # HOME; without it the suite would write the developer's real ~/.claude.json.

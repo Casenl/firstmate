@@ -25,6 +25,7 @@
 #                 "BOOTSTRAP_INFO: nudged fm-<id> with '<message>'",
 #                 "SECONDMATE_LIVENESS: secondmate <id>: skipped: <reason>|respawn failed after <cause>: <reason>",
 #                 "SECONDMATE_HANDOFF: secondmate <id>: pending delivery: <n> item(s)",
+#                 "HINDSIGHT_MEMORY: MIGRATION: <declaration needed>|<verification failure>",
 #                 "FMX: X mode on ..." or "FMX: X mode off ...",
 #                 "TREEHOUSE_POOL_REPORT: <pool finding or scan summary>" (only when
 #                 the config/treehouse-pool-report presence flag exists).
@@ -550,10 +551,10 @@ secondmate_sync() {
   # running home, send its literal-content reread instruction pointer so the
   # live agent does not keep applying stale defaults. Spawn/respawn already
   # re-reads at launch and needs no redundant nudge unless files changed after launch.
-  local id home home_real home_lock propagated_homes report reread_out reread_skip_pending
+  local id home home_real home_lock propagated_homes report reread_out reread_skip_pending meta harness memory_out
   propagated_homes=""
   SECONDMATE_RESPAWNED_IDS=${SECONDMATE_RESPAWNED_IDS:-}
-  while IFS='|' read -r id home _window _meta; do
+  while IFS='|' read -r id home _window meta; do
     validate_secondmate_home "$id" "$home" || continue
     home_real="$VALIDATED_HOME"
     case " $FF_SEEN_HOMES " in
@@ -600,6 +601,14 @@ secondmate_sync() {
     else
       echo "SECONDMATE_SYNC: secondmate $id: skipped: inheritance failed"
     fi
+    if awk -F '\t' '$1 == "hindsight-memory" && ($2 == "pushed" || $2 == "removed") { found = 1 } END { exit !found }' "$report"; then
+      harness=$(fm_meta_get "$meta" harness)
+      if ! memory_out=$(FM_HOME="$home_real" FM_ROOT_OVERRIDE="$home_real" \
+        "$home_real/bin/fm-hindsight-memory.sh" home-gate "$harness" "$home_real" 2>&1); then
+        echo "SECONDMATE_SYNC: secondmate $id: skipped: Hindsight memory check failed after inheritance"
+        [ -z "$memory_out" ] || printf '%s\n' "$memory_out" | sed 's/^/HINDSIGHT_MEMORY: /'
+      fi
+    fi
     if ! reread_out=$(FM_HOME="$FM_HOME" FM_ROOT_OVERRIDE="$FM_ROOT" \
       FM_STATE_OVERRIDE="$STATE" \
       FM_CONFIG_REREAD_SKIP_PENDING="$reread_skip_pending" \
@@ -637,7 +646,7 @@ secondmate_sync() {
   secondmate_sync_remote_one() {  # <id> <home> <remote-host>
     local id=$1 _home=$2 remote_host=$3
     local sync_out='' sync_rc inherit_out='' inherit_rc nudge_needed remote_marker remote_pending converged out remote_lock remote_generation
-    local budget deadline left
+    local budget deadline left harness memory_out memory_rc
     budget=$(remote_convergence_budget)
     deadline=$(( $(date +%s) + budget ))
     remote_lock=$(fm_remote_inherit_transaction_lock_path "$STATE" "$id" 2>/dev/null || true)
@@ -707,6 +716,21 @@ secondmate_sync() {
     elif [ "$inherit_rc" -ne 0 ]; then
       echo "SECONDMATE_SYNC: secondmate $id: skipped: remote inheritance failed on $remote_host: $(remote_inherit_failure_reason "$inherit_out")"
       converged=0
+    fi
+    if [ "$inherit_rc" -eq 0 ] && printf '%s\n' "${inherit_out:-}" | grep -Eq '^(pushed|removed): config/hindsight-memory$'; then
+      harness=$("$SCRIPT_DIR/fm-harness.sh" secondmate "$id" 2>/dev/null || true)
+      memory_rc=0
+      left=$(( deadline - $(date +%s) ))
+      if [ "$left" -lt 1 ]; then
+        memory_rc=124
+        memory_out="no answer within the ${budget}s per-mate convergence budget"
+      else
+        memory_out=$(fm_run_timed "$left" "$SCRIPT_DIR/fm-on.sh" "$id" fm-hindsight-memory.sh home-gate "$harness" "$_home" 2>&1) || memory_rc=$?
+      fi
+      if [ "$memory_rc" -ne 0 ]; then
+        echo "SECONDMATE_SYNC: secondmate $id: skipped: remote Hindsight memory check failed on $remote_host: $(first_line "$memory_out")"
+        converged=0
+      fi
     fi
     if [ "$converged" -eq 1 ] && [ "$nudge_needed" -eq 1 ]; then
       if out=$(FM_HOME="$FM_HOME" FM_ROOT_OVERRIDE="$FM_ROOT" FM_STATE_OVERRIDE="$STATE" \
@@ -1703,6 +1727,29 @@ detect_local_config() {
   fi
   detect_code_root_backlog_fork
   detect_home_summary_publication
+  detect_hindsight_memory
+}
+
+# Existing homes predate config/hindsight-memory. Surface that migration at
+# session start without inventing a bank or a write posture, and verify declared
+# homes against the actual native runtime without making a network request on
+# the local bootstrap phase. The operator's explicit `home-check` performs the
+# API reachability check; this detection remains safe in lock-refused sessions.
+detect_hindsight_memory() {
+  local out rc=0 first
+  out=$(FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
+    "$SCRIPT_DIR/fm-hindsight-memory.sh" home-check --offline 2>&1) || rc=$?
+  case "$rc" in
+  0) return 0 ;;
+  3)
+    echo "HINDSIGHT_MEMORY: MIGRATION: this home has no config/hindsight-memory declaration; it has no granted write posture (docs/hindsight-memory.md#migrate-existing-homes)"
+    ;;
+  *)
+    first=$(printf '%s\n' "$out" | grep -E '^(error|fail)[: ]' | head -n 1)
+    [ -n "$first" ] || first="memory declaration or runtime verification failed"
+    echo "HINDSIGHT_MEMORY: $first"
+    ;;
+  esac
 }
 
 # Shadow-backlog check. When this home's data directory is not the code root's,

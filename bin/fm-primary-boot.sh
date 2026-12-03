@@ -6,6 +6,8 @@
 # Run from a user oneshot service with KillMode=process and TimeoutStartSec=360.
 # A live primary is an immediate successful stand-down, before any Herdr call.
 # Unknown locks fail closed. Only fm-session-start.sh acquires the primary lock.
+# The declared Hindsight home posture is re-gated before either the outer or
+# pane launch can start Claude; successful launches scope diagnostics to home.
 # The boot-id attempt record prevents a failed/ambiguous launch from being
 # repeated in the same boot; inspect it manually before authorizing a retry.
 # No endpoint is adopted, stopped, closed or deleted. Existing Herdr server
@@ -57,9 +59,21 @@ stand_down_or_refuse() {
 }
 stand_down_or_refuse
 
+gate_hindsight_memory() {
+  local out
+  if ! out=$("$FM_HOME/bin/fm-hindsight-memory.sh" home-gate claude "$FM_HOME" 2>&1); then
+    [ -z "$out" ] || printf '%s\n' "$out" >&2
+    echo "refused: the home does not satisfy its declared Hindsight memory posture" >&2
+    return 1
+  fi
+  HINDSIGHT_DIAG_FILE="$STATE/hindsight-memory/diag.jsonl"
+  export HINDSIGHT_DIAG_FILE
+}
+
 if [ "$pane_mode" = 1 ]; then
   # A manually opened session may have won after workspace creation.
   # The native SessionStart hook performs the final atomic acquisition.
+  gate_hindsight_memory
   (cd "$FM_HOME" && exec claude 'Restore this home after boot. Read the native session-start digest, reconcile only recorded work, and let the normal Stop hook arm monitoring and registered checks. Do not invent new work. If this session did not acquire the home lock, remain read-only and end this turn.')
   exit "$?"
 fi
@@ -80,6 +94,7 @@ if [ -f "$private/attempt" ] && [ "$(head -n 1 "$private/attempt")" = "$boot_id"
   echo "refused: this boot already attempted a primary launch; inspect $private/attempt" >&2
   exit 1
 fi
+gate_hindsight_memory
 
 # shellcheck source=bin/backends/herdr.sh
 . "$FM_HOME/bin/backends/herdr.sh"

@@ -13,6 +13,7 @@ This is the one skill, trigger, and routing owner for harness-specific Firstmate
 Load this router first, then exactly the common reference and one harness reference selected below.
 When an action spans rows, load the union once rather than every reference.
 Files under `references/` are resources of this skill, not additional catalogued skills.
+For a Claude or Codex start or recovery, also load `hindsight-memory-provisioning`; it owns memory declaration and verification while this skill continues to own the harness launch.
 
 ## Path contract
 

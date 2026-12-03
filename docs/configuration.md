@@ -12,7 +12,8 @@ Start with the directory layout, then use the setting reference for the behavior
 | Worker permissions, accounts, or environment | [Codex approval review](#codex-automatic-approval-review), [Claude permission mode](#claude-permission-mode-configclaude-permission-mode), [Codex permission mode](#codex-permission-mode-configcodex-permission-mode), [persistent managed-policy failover](#persistent-managed-policy-failover), [worker account pin](#worker-account-pin-configclaude-account-configpi-account), [several Claude accounts](#several-claude-accounts-configclaude-accounts), [several Codex accounts](#several-codex-accounts-configcodex-accounts), [worker tool exclusions](#worker-tool-exclusions-configcrew-exclude-tools), [worker launch environment](#worker-launch-environment-configlaunch-env-allowlist), and its [Orca environment source](#orca-environment-source-configlaunch-env-tmux-session) |
 | Backlog, preferences, and memory | [Backlog backend](#backlog-backend-taskstoml--configbacklog-backend), [captain preferences](#captain-preferences-datacaptainmd--datacaptain-sharedmd), [external memory tiers](#external-memory-tiers-memory-layering-section), [record export](#record-export-configrecord-export-root), [startup memory budget](#startup-memory-budget-configstartup-memory-budget), and [stow guard](#stow-guard-configstow-guard) |
 | Supervision and presentation | [Pi supervision branch](#pi-supervision-branch), [supervision host](#supervision-host-configsupervision-host), [Codex native Stop park](#codex-native-stop-park-configcodex-stop-park), [warm-cache compaction](#warm-cache-compaction-configwarm-compact), [Calm preference](#calm-preference-configcalm), and [captain attention reminders](#captain-attention-reminders-configcaptain-attention-reminders) |
-| Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) and [secondmate memory posture](#secondmate-memory-posture-configsecondmate-memory) |
+| Hindsight memory | [Hindsight memory provisioning](#hindsight-memory-provisioning-confighindsight-memory) |
+| Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) and [Hindsight memory provisioning](#hindsight-memory-provisioning-confighindsight-memory) |
 | Review bots on owned GitHub pull requests | [Contribution review bots](#contribution-review-bots-configcontribution-review-bots) |
 | Stopping idle workers while a PR awaits review, and cleanup on merge | [Park on review](#park-on-review) |
 | Disk reclaimed from a finished task's pool slot | [Pool slot reclaim](#pool-slot-reclaim-configreclaim-pool-slots) |
@@ -1550,32 +1551,47 @@ An existing linked-worktree home that predates this rule advances through its ma
 
 A local standalone-clone home cannot receive a primary-local commit through that no-fetch sync, so it receives the rule through `/updatefirstmate` instead.
 
-## Secondmate memory posture (config/secondmate-memory)
+## Hindsight memory provisioning (config/hindsight-memory)
 
-The optional, gitignored `config/secondmate-memory` file declares how each persistent secondmate may use the native Hindsight coding-agent memory runtime.
-It is private to the home that launches the secondmates and is never inherited into a secondmate home.
-[Secondmate memory](secondmate-memory.md) owns operator setup, security boundaries, migration, and verification, and the [`bin/fm-secondmate-memory.sh` header](../bin/fm-secondmate-memory.sh) owns the commands and gate mechanics.
+The gitignored `config/hindsight-memory` file declares the exact Hindsight
+posture for the interactive home, every registered repository, and every
+persistent secondmate. It is inherited byte-for-byte into local and remote
+secondmate homes; each home selects its own subject from its identity marker.
+[Hindsight memory provisioning](hindsight-memory.md) owns operator setup,
+security boundaries, migration, and verification, and the
+[`bin/fm-hindsight-memory.sh` header](../bin/fm-hindsight-memory.sh) owns the
+commands and gate mechanics.
 
-Each non-comment line declares one secondmate with four required `key=value` fields in any order:
+Each non-comment line has six required `key=value` fields. A secondmate line
+also requires `placement`:
 
 ```text
-<id> posture=<disabled|recall-only|recall-and-retain> bank=<bank-id|none> harnesses=<claude|codex|claude,codex|none> placement=<local|remote>
+<home|project:id|secondmate:id> posture=<disabled|recall-only|recall-and-retain> bank=<bank-id|none> harnesses=<claude|codex|claude,codex|none> cadence=<prompt|session|none> retain=<stop|none> seed=<on|off> [placement=<local|remote>]
 ```
 
 | Field | Meaning |
 | --- | --- |
-| `posture` | `disabled` keeps the runtime inert for the home; `recall-only` injects recalled memories but never writes the secondmate's sessions, seeds the bank, or exposes write tools; `recall-and-retain` also writes each session back to the bank. |
-| `bank` | The one exact Hindsight bank id the home must resolve to, or `none` for a disabled posture. |
-| `harnesses` | The harnesses whose hooks must be wired for this secondmate, or `none` for a disabled posture; the secondmate's resolved harness must be one of them. |
-| `placement` | `local` or `remote`, which must match the secondmate's route in `data/secondmates.md`. |
+| `posture` | `disabled` is inert; `recall-only` reads but cannot retain, seed, import, deepen, create pages, or expose write tools; `recall-and-retain` additionally retains at its declared lifecycle boundary. |
+| `bank` | One exact Hindsight bank id, or `none` for disabled. |
+| `harnesses` | Native integrations to verify; active memory supports `claude`, `codex`, or both. Disabled uses `none`. |
+| `cadence` | Interactive `home` and `secondmate` subjects use `prompt`; projects use `session`; disabled uses `none`. |
+| `retain` | `stop` grants write-back only through the native `Stop` boundary; `none` prohibits retention. |
+| `seed` | `on` explicitly grants native seed/import behavior to a bank owner; `off` prohibits all such writes. |
+| `placement` | Required only for a secondmate and must match its local or remote route. |
 
-Blank lines and `#` comments are ignored.
-An id may appear once, and `bank=none` and `harnesses=none` are accepted only with `posture=disabled`.
-A malformed file refuses every secondmate launch and seed until it is fixed, so no secondmate starts on a guessed posture.
+`disabled` requires `bank=none harnesses=none cadence=none retain=none
+seed=off`. `recall-only` requires `retain=none seed=off`.
+`recall-and-retain` requires `retain=stop` and accepts an explicit `seed=on` or
+`seed=off`. Blank lines and `#` comments are ignored; a subject may appear once.
+A malformed file, duplicate subject, unknown key, mismatched placement, or
+missing project declaration fails closed.
 
-An existing secondmate without a line keeps its memory behavior exactly as it was, and each launch prints one `SECONDMATE_MEMORY: WARNING:` line asking for its declaration.
-Seeding a new secondmate, local or remote, requires its line first, even before this file exists; `posture=disabled bank=none harnesses=none` is an explicit choice.
-The file holds no tokens, URLs, or host paths: credentials stay in each host's own runtime configuration.
+The file contains no credentials, URLs, or runtime paths. Existing homes with
+no shared file receive a migration diagnostic and no implicit write posture;
+an existing worker may continue only after its worktree is proved inert. New
+projects and secondmates require an explicit line before intake or seed.
+`config/secondmate-memory` is a legacy compatibility input only while the shared
+file is absent; both files together are refused.
 
 ## Harness support
 

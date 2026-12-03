@@ -122,8 +122,8 @@ if [ -e "$REG" ] || [ -L "$REG" ]; then
       || die "secondmate $ID is already registered to a different local or remote home"
   fi
 fi
-# Every new secondmate needs a memory declaration (config/secondmate-memory)
-# before anything is transferred (bin/fm-secondmate-memory.sh seed-check).
+# Every new secondmate needs a shared Hindsight declaration before anything is
+# transferred; the compatibility entrypoint delegates to the shared gate.
 FM_HOME="$FM_HOME" FM_DATA_OVERRIDE="$DATA" "$SCRIPT_DIR/fm-secondmate-memory.sh" seed-check "$ID" remote || exit 1
 
 mkdir -p "$DATA"

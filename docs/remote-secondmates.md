@@ -347,7 +347,7 @@ A file at `~/.local/bin/fm-remote-entrypoint.sh` that is not Firstmate's own sym
 ## Provision a route
 
 1. Create and fill the normal secondmate charter first.
-2. Declare the route's memory posture with `placement=remote` in the primary's `config/secondmate-memory`, which the seed requires even before that file exists; [secondmate memory](secondmate-memory.md) owns the host setup that posture needs.
+2. Declare `secondmate:<id>` with `placement=remote` in the primary's `config/hindsight-memory`, which seed requires; [Hindsight memory provisioning](hindsight-memory.md) owns the remote-host setup and verification.
 3. Then run:
 
 ```sh

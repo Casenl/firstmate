@@ -13,11 +13,14 @@ fi
 command -v jq >/dev/null || { echo 'skip: jq not found (required by the Herdr adapter)'; exit 0; }
 TMP_ROOT=$(fm_test_tmproot fm-primary-boot)
 FIXTURE="$TMP_ROOT/home with spaces"
-mkdir -p "$FIXTURE/state" "$FIXTURE/config/monitoring-autostart" "$TMP_ROOT/bin"
+FM_TEST_USER_HOME="$TMP_ROOT/user-home"
+mkdir -p "$FIXTURE/state" "$FIXTURE/config/monitoring-autostart" "$TMP_ROOT/bin" "$FM_TEST_USER_HOME"
 git init -q "$FIXTURE"
 touch "$FIXTURE/AGENTS.md"
 ln -s "$ROOT/bin" "$FIXTURE/bin"
 printf 'herdr\n' > "$FIXTURE/config/backend"
+printf 'home posture=disabled bank=none harnesses=none cadence=none retain=none seed=off\n' \
+  >"$FIXTURE/config/hindsight-memory"
 cat > "$TMP_ROOT/bin/herdr" <<'SH'
 #!/usr/bin/env bash
 echo called >> "$BOOT_TEST_HERDR_CALLS"
@@ -39,7 +42,7 @@ cleanup() {
   fm_test_cleanup
 }
 trap cleanup EXIT
-run_boot() { bash "$ROOT/bin/fm-primary-boot.sh" "${1:-$FIXTURE}" isolated-test; }
+run_boot() { HOME="$FM_TEST_USER_HOME" bash "$ROOT/bin/fm-primary-boot.sh" "${1:-$FIXTURE}" isolated-test; }
 
 printf 'malformed\n' > "$FIXTURE/state/.lock"
 if run_boot > "$TMP_ROOT/out" 2>&1; then fail 'malformed lock accepted'; fi
@@ -71,6 +74,14 @@ assert_absent "$BOOT_TEST_HERDR_CALLS"
 assert_absent "$FIXTURE/config/monitoring-autostart/attempt"
 rm "$FIXTURE/state/.lock"
 pass 'live primary stands down before endpoint or attempt creation'
+
+mv "$FIXTURE/config/hindsight-memory" "$TMP_ROOT/hindsight-memory"
+if run_boot >"$TMP_ROOT/out" 2>&1; then fail 'undeclared primary memory posture launched'; fi
+assert_contains "$(cat "$TMP_ROOT/out")" 'refused: the home does not satisfy its declared Hindsight memory posture'
+assert_absent "$BOOT_TEST_HERDR_CALLS"
+assert_absent "$FIXTURE/config/monitoring-autostart/attempt"
+mv "$TMP_ROOT/hindsight-memory" "$FIXTURE/config/hindsight-memory"
+pass 'primary recovery refuses an undeclared Hindsight home before endpoint mutation'
 
 exec 8>"$FIXTURE/config/monitoring-autostart/activation.lock"
 flock -n 8
@@ -170,8 +181,10 @@ SH
 chmod +x "$TMP_ROOT/bin/claude" "$TMP_ROOT/bin/stat"
 
 run_boot "$FIXTURE///" > "$TMP_ROOT/out"
-assert_equals "$(cat "$BOOT_TEST_HERDR_CALLS")" $'status --json\nworkspace create\npane run'
-assert_equals "$(cat "$TMP_ROOT/claude-out")" "$(printf '%s\n' "$FIXTURE" "$FIXTURE" unset)"
+assert_equals "$(cat "$BOOT_TEST_HERDR_CALLS")" $'status --json\nworkspace create\npane run' \
+  'primary recovery used an unexpected Herdr call sequence'
+assert_equals "$(cat "$TMP_ROOT/claude-out")" "$(printf '%s\n' "$FIXTURE" "$FIXTURE" unset)" \
+  'the pane launch did not preserve its home and clear the ambient backend'
 pass 'outer launch runs the pane command and starts Claude in the selected home'
 assert_contains "$(cat "$TMP_ROOT/out")" "ready: primary=$holder watcher=$successor beat=$BOOT_TEST_BEAT "
 assert_contains "$(cat "$FIXTURE/config/monitoring-autostart/attempt")" \

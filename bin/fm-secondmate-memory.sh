@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# fm-secondmate-memory.sh - declared Hindsight memory posture for persistent
-# secondmates, checked against the native Hindsight coding-agent runtime on the
-# host that runs each secondmate.
+# fm-secondmate-memory.sh - compatibility entrypoint for the original
+# secondmate-only Hindsight declaration. New declarations and every subject use
+# bin/fm-hindsight-memory.sh; when config/hindsight-memory exists, the ordinary
+# secondmate commands below delegate to that owner.
 #
 # Usage:
 #   fm-secondmate-memory.sh validate
@@ -15,9 +16,9 @@
 #   fm-secondmate-memory.sh events <home> <posture> <bank|none> [--since <epoch-seconds>]
 #
 # The declaration lives in this home's private config/secondmate-memory, one
-# line per secondmate; docs/configuration.md "Secondmate memory posture" owns
-# its schema and docs/secondmate-memory.md owns operator setup, security
-# boundaries, migration, and verification. This header owns the mechanics.
+# line per secondmate; this compatibility header owns its schema and mechanics,
+# while docs/hindsight-memory.md owns current operator setup, security
+# boundaries, migration, and verification.
 #
 # validate     parses the whole declaration file and cross-checks each declared
 #              placement against data/secondmates.md. A malformed file fails
@@ -87,9 +88,26 @@ FM_HOME="${FM_HOME:-${FM_ROOT_OVERRIDE:-$FM_ROOT}}"
 CONFIG="${FM_CONFIG_OVERRIDE:-$FM_HOME/config}"
 DATA="${FM_DATA_OVERRIDE:-$FM_HOME/data}"
 DECL="$CONFIG/secondmate-memory"
+GENERIC_DECL="$CONFIG/hindsight-memory"
 REG="$DATA/secondmates.md"
 MARK_SUBDIR=state/hindsight-memory
-DOC=docs/secondmate-memory.md
+DOC=docs/hindsight-memory.md
+
+if [ -e "$GENERIC_DECL" ] || [ -L "$GENERIC_DECL" ]; then
+  [ "$#" -ge 1 ] || { echo "usage: fm-secondmate-memory.sh <command>" >&2; exit 2; }
+  generic_sub=$1
+  shift
+  case "$generic_sub" in
+    validate|status) exec "$SCRIPT_DIR/fm-hindsight-memory.sh" "$generic_sub" "$@" ;;
+    show) [ "$#" -eq 1 ] || { echo "usage: fm-secondmate-memory.sh show <id>" >&2; exit 2; }; exec "$SCRIPT_DIR/fm-hindsight-memory.sh" show "secondmate:$1" ;;
+    check) exec "$SCRIPT_DIR/fm-hindsight-memory.sh" secondmate-check "$@" ;;
+    verify) exec "$SCRIPT_DIR/fm-hindsight-memory.sh" secondmate-verify "$@" ;;
+    gate) exec "$SCRIPT_DIR/fm-hindsight-memory.sh" secondmate-gate "$@" ;;
+    seed-check) exec "$SCRIPT_DIR/fm-hindsight-memory.sh" secondmate-seed-check "$@" ;;
+    *) ;;
+  esac
+  set -- "$generic_sub" "$@"
+fi
 
 # shellcheck source=bin/fm-secondmate-registry-lib.sh
 . "$SCRIPT_DIR/fm-secondmate-registry-lib.sh"
@@ -182,7 +200,7 @@ decl_text() { # <id>
 }
 
 undeclared_notice() { # <id>
-  echo "SECONDMATE_MEMORY: WARNING: secondmate $1 has no memory declaration in config/secondmate-memory; its Hindsight memory behavior is left unchanged and unchecked until you declare it ($DOC#migrate-an-existing-secondmate)" >&2
+  echo "SECONDMATE_MEMORY: WARNING: secondmate $1 has no memory declaration in config/secondmate-memory; its Hindsight memory behavior is left unchanged and unchecked until you declare it ($DOC#migrate-existing-homes)" >&2
 }
 
 # route_resolve <id>: ROUTE_REGISTERED, ROUTE_PLACEMENT, ROUTE_HOME.
@@ -418,7 +436,7 @@ cmd_gate() {
   out=$(on_host "$id" probe "${args[@]}" 2>&1)
   rc=$?
   [ "$rc" -ne 0 ] || return 0
-  echo "error: secondmate $id launch refused: its declared memory posture ($DECL_POSTURE, bank $DECL_BANK) is not what its host would run ($DOC#check-a-secondmate)" >&2
+  echo "error: secondmate $id launch refused: its declared memory posture ($DECL_POSTURE, bank $DECL_BANK) is not what its host would run ($DOC#configure-a-host)" >&2
   printf '%s\n' "$out" | grep '^fail \|^error' >&2 || true
   [ "$rc" -ne 255 ] || return 255
   return 1
@@ -441,7 +459,7 @@ cmd_seed_check() {
         undeclared_notice "$id"
         return 0
       fi
-      echo "error: declare secondmate $id's memory posture in config/secondmate-memory before seeding it (posture=disabled bank=none harnesses=none placement=$placement is an explicit choice; $DOC#declare-a-secondmate)" >&2
+      echo "error: declare secondmate $id's memory posture in config/secondmate-memory before seeding it (posture=disabled bank=none harnesses=none placement=$placement is an explicit choice; $DOC#declare-memory)" >&2
       return 1
       ;;
     *)

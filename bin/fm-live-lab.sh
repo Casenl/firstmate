@@ -35,10 +35,10 @@
 #                    on Pi; none leaves the file absent; off writes the
 #                    inherited supervision-host-off opt-out instead, so the
 #                    mate spawn inherits it).
-#                    --mate also declares the mate's memory posture disabled
-#                    in config/secondmate-memory before seeding it, and denies
-#                    the operator's Hindsight MCP servers and plugins in the
-#                    mate home's .claude/settings.local.json after seeding.
+#                    config/hindsight-memory explicitly disables the new lab
+#                    home and any requested mate or worker before provisioning;
+#                    the lab also denies the operator's Hindsight MCP servers
+#                    and plugins in each Claude-visible lab path.
 #   hindsight/       coding-agent.json switching the Hindsight runtime off;
 #                    every lab process reads it through HINDSIGHT_CONFIG, so
 #                    no lab agent recalls or retains memory.
@@ -464,6 +464,9 @@ MD
 
 spawn_worker() {
   local brief="$LAB/data/$WORKER_ID/brief.md" gate="$GATE"
+  printf 'project:notes posture=disabled bank=none harnesses=none cadence=none retain=none seed=off\n' \
+    >>"$LAB/config/hindsight-memory" || return 1
+  lab_run FM_HOME="$LAB" "$LAB/bin/fm-hindsight-memory.sh" project-seed-check notes >/dev/null || return 1
   make_notes_project || return 1
   (cd "$LAB" && lab_run FM_HOME="$LAB" "$LAB/bin/fm-brief.sh" "$WORKER_ID" notes --mode local-only) >/dev/null || return 1
   TASK_TEXT="Lab gated worker for a live supervision lab. Add count_notes(), which returns how many notes are stored, to notes/__init__.py with a unit test, but only after the gate file $gate exists and you receive a message to resume." \
@@ -480,14 +483,14 @@ PY
     --mode local-only --yolo on --harness claude --model sonnet --effort low)
 }
 
-# deny_mate_hindsight_mcp: deny every Hindsight MCP server and plugin the
-# operator's Claude account would give the lab mate, in the mate home's own
-# gitignored .claude/settings.local.json, so its disabled declaration holds
-# without touching the operator's files.
-deny_mate_hindsight_mcp() {
-  local names
-  names=$(lab_run node "$LAB/bin/fm-secondmate-memory-probe.mjs" mcp-names "$ROOT/mate" claude) || return 1
-  mkdir -p "$ROOT/mate/.claude" || return 1
+# deny_hindsight_mcp <path>: deny every Hindsight MCP server and plugin the
+# operator's Claude account would give one lab path, in that path's own
+# gitignored .claude/settings.local.json, so an explicit disabled declaration
+# holds without touching the operator's files.
+deny_hindsight_mcp() {
+  local target=$1 names
+  names=$(lab_run node "$LAB/bin/fm-secondmate-memory-probe.mjs" mcp-names "$target" claude) || return 1
+  mkdir -p "$target/.claude" || return 1
   printf '%s\n' "$names" | lab_run node -e '
 const fs = require("fs");
 const settings = { permissions: { deny: [] }, enabledPlugins: {} };
@@ -499,17 +502,18 @@ for (const line of fs.readFileSync(0, "utf8").split("\n")) {
   else settings.permissions.deny.push("mcp__" + name);
 }
 fs.writeFileSync(process.argv[1], JSON.stringify(settings, null, 2) + "\n");
-' "$ROOT/mate/.claude/settings.local.json"
+' "$target/.claude/settings.local.json"
 }
 
 spawn_mate() {
   local charter='Provide an idle live-validation lab second mate. When explicitly steered for a synthetic test, report only honest local lab outcomes; do not claim external PR activity, merge, or retire yourself.'
   mkdir -p "$LAB/config" || return 1
-  printf '%s posture=disabled bank=none harnesses=none placement=local\n' "$MATE_ID" >>"$LAB/config/secondmate-memory" || return 1
+  printf 'secondmate:%s posture=disabled bank=none harnesses=none cadence=none retain=none seed=off placement=local\n' "$MATE_ID" \
+    >>"$LAB/config/hindsight-memory" || return 1
   (cd "$LAB" && lab_run FM_HOME="$LAB" FM_SECONDMATE_CHARTER="$charter" \
     FM_SECONDMATE_SCOPE='second-mate live validation synthetic status relay' \
     "$LAB/bin/fm-home-seed.sh" "$MATE_ID" "$ROOT/mate" --no-projects) || return 1
-  deny_mate_hindsight_mcp || return 1
+  deny_hindsight_mcp "$ROOT/mate" || return 1
   (cd "$LAB" && lab_run FM_HOME="$LAB" "$LAB/bin/fm-spawn.sh" "$MATE_ID" --secondmate)
 }
 
@@ -589,6 +593,8 @@ cmd_up() {
   git -C "$LAB" config user.name lab && git -C "$LAB" config user.email lab@example.invalid
   mkdir -p "$LAB/state" "$LAB/data" "$LAB/config" "$LAB/projects" "$ROOT/treehouse" "$ROOT/hindsight"
   printf '{"disabled":true}\n' > "$ROOT/hindsight/coding-agent.json"
+  printf 'home posture=disabled bank=none harnesses=none cadence=none retain=none seed=off\n' \
+    > "$LAB/config/hindsight-memory"
   printf 'tmux\n' > "$LAB/config/backend"
   printf 'claude\n' > "$LAB/config/crew-harness"
   printf 'claude sonnet low\n' > "$LAB/config/secondmate-harness"
@@ -602,6 +608,9 @@ cmd_up() {
 
   TMUX_DIR=$("$LAB_HOME_HELPER" tmux-dir "$LAB") || die "cannot create the private tmux directory"
   echo "tmux_dir=$TMUX_DIR" >> "$ROOT/$RECORD_NAME"
+  deny_hindsight_mcp "$LAB" || die "cannot isolate the lab home's Hindsight MCP surface"
+  lab_run FM_HOME="$LAB" "$LAB/bin/fm-hindsight-memory.sh" home-gate "$harness" "$LAB" >/dev/null \
+    || die "cannot verify the lab home's disabled Hindsight posture"
   mkdir -m 700 "$TMUX_DIR/tmux-$(id -u)" || die "cannot create the lab tmux socket directory"
   lab_run tmux -S "$(lab_socket)" -f /dev/null new-session -d -s firstmate -n lab -x 220 -y 60 -c "$ROOT" || die "cannot start the lab tmux server"
   record_launch_pid "$(lab_tmux display-message -p '#{pid}')"

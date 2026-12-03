@@ -297,12 +297,14 @@ test_missing_pieces_refused() {
 }
 
 test_connectivity_probe() {
-  local w out port
+  local w out port url_secret='fm-url-secret-91ab'
   w=$(new_world connectivity)
   ready_host "$w"
+  sed -i.bak "s|http://127.0.0.1:1|http://$url_secret@127.0.0.1:1|" "$w/u/.hindsight/coding-agent.json"
   declare_mate "$w" 'mate posture=recall-and-retain bank=bank-good harnesses=claude placement=local'
   out=$(mem "$w" check mate) && fail "an unreachable server passed"
-  assert_contains "$out" 'fail connectivity: http://127.0.0.1:1/v1/version unreachable' "unreachable server not named"
+  assert_contains "$out" 'fail connectivity: configured API unreachable' "unreachable server not named"
+  assert_not_contains "$out" "$url_secret" 'connectivity check printed URL credentials'
   # The launch gate leaves reachability to check.
   mem "$w" gate mate claude "$w/m" >/dev/null 2>&1 || fail "gate refused on reachability"
   node -e '
@@ -321,7 +323,7 @@ s.listen(0, "127.0.0.1", () => fs.writeFileSync(portFile, String(s.address().por
   ready_host "$w"
   sed -i.bak "s|http://127.0.0.1:1|http://127.0.0.1:$port|" "$w/u/.hindsight/coding-agent.json"
   out=$(mem "$w" check mate) || fail "a reachable server failed: $out"
-  assert_contains "$out" "ok connectivity: http://127.0.0.1:$port/v1/version answered HTTP 200" "reachability not proven"
+  assert_contains "$out" "ok connectivity: configured API answered HTTP 200" "reachability not proven"
   assert_grep "match /v1/version" "$w/auth" "the probe did not present the configured token"
   no_secret "$out" "connectivity check"
   cleanup_server
@@ -468,6 +470,25 @@ test_remote_route() {
   assert_contains "$out" "fail mcp claude: Hindsight MCP server hindsight from $w/pinned-claude/.claude.json" "remote account server not named"
   no_secret "$out" "remote mcp check"
   pass "a remote secondmate is checked on its own host with its own account pin"
+}
+
+test_shared_declaration_remote_route() {
+  local w out rc
+  w=$(remote_world shared-remote)
+  printf 'secondmate:rmate posture=disabled bank=none harnesses=none cadence=none retain=none seed=off placement=remote\n' \
+    >"$w/h/config/hindsight-memory"
+  out=$(rmem "$w" check rmate --offline) || fail "shared remote disabled check failed: $out"
+  assert_contains "$out" 'ok inert:' 'shared remote check did not prove the host inert'
+  assert_grep 'rmate fm-hindsight-memory.sh host-probe' "$w/on.log" 'shared remote declaration did not use the generic host verifier'
+  out=$(rmem "$w" gate rmate claude 2>&1) || fail "shared remote gate refused: $out"
+  assert_present "$w/m/state/hindsight-memory/declaration" 'shared remote gate did not mark the host home'
+  assert_grep 'subject=secondmate:rmate posture=disabled' "$w/m/state/hindsight-memory/declaration" \
+    'shared remote proof did not identify its declaration subject'
+  out=$(FM_FAKE_ON_MODE=unreachable rmem "$w" gate rmate claude 2>&1)
+  rc=$?
+  expect_code 255 "$rc" 'shared remote gate over a failed transport'
+  assert_contains "$out" 'completion unknown' 'shared remote unknown completion not named'
+  pass 'the shared declaration verifies and gates a remote secondmate on its own host'
 }
 
 test_seed_requires_declaration() {
@@ -668,6 +689,7 @@ fm_test_run \
   test_connectivity_probe \
   test_verify_events \
   test_remote_route \
+  test_shared_declaration_remote_route \
   test_seed_requires_declaration \
   test_recall_only_refuses_hindsight_mcp \
   test_disabled_refuses_hindsight_mcp \

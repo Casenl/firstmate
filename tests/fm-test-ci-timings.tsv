@@ -64,7 +64,7 @@ tests/fm-bearings-board-render.test.sh	21223
 tests/fm-bearings-board.test.sh	49868
 tests/fm-bearings-snapshot.test.sh	201764
 tests/fm-bootstrap-network-parallel.test.sh	82101
-tests/fm-bootstrap.test.sh	142583
+tests/fm-bootstrap.test.sh	274360
 tests/fm-branch-supervision.test.sh	31324
 tests/fm-brief.test.sh	13895
 tests/fm-busy-adapter-wiring.test.sh	146475
@@ -150,6 +150,8 @@ tests/fm-hermes-gateway-coexistence-live-e2e.test.sh	163
 tests/fm-hermes-harness.test.sh	11961
 tests/fm-hermes-profile-safety-live-e2e.test.sh	160
 tests/fm-hermes-signals-live-e2e.test.sh	195
+tests/fm-hindsight-memory-live-e2e.test.sh	200
+tests/fm-hindsight-memory.test.sh	19280
 tests/fm-home-summary-refresh.test.sh	55389
 tests/fm-host-mirror-live-e2e.test.sh	259
 tests/fm-host-mirror.test.sh	18565
@@ -169,7 +171,7 @@ tests/fm-lint-workflows.test.sh	1889
 tests/fm-lint.test.sh	331021
 tests/fm-live-gate.test.sh	16481
 tests/fm-live-lab-isolation.test.sh	3657
-tests/fm-live-lab-up-mate.test.sh	18011
+tests/fm-live-lab-up-mate.test.sh	22015
 tests/fm-live-lab.test.sh	84559
 tests/fm-mail-check.test.sh	8476
 tests/fm-mail.test.sh	11369
@@ -208,7 +210,7 @@ tests/fm-pr-merge.test.sh	555109
 tests/fm-pr-reviewers.test.sh	411
 tests/fm-pr-state-live-e2e.test.sh	184
 tests/fm-pr-state.test.sh	1130
-tests/fm-primary-boot.test.sh	1648
+tests/fm-primary-boot.test.sh	2907
 tests/fm-procevent-extension-errors.test.sh	101509
 tests/fm-procevent-quota.test.sh	19558
 tests/fm-procevent-when.test.sh	29071
@@ -251,7 +253,7 @@ tests/fm-secondmate-busy-contract-live-e2e.test.sh	6458
 tests/fm-secondmate-harness.test.sh	254330
 tests/fm-secondmate-lifecycle-e2e.test.sh	16339
 tests/fm-secondmate-liveness.test.sh	52987
-tests/fm-secondmate-memory.test.sh	10328
+tests/fm-secondmate-memory.test.sh	21290
 tests/fm-secondmate-reconcile.test.sh	75236
 tests/fm-secondmate-restart.test.sh	83916
 tests/fm-secondmate-safety.test.sh	100010

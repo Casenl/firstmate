@@ -32,15 +32,22 @@ cp -R "$ROOT/bin/." "$TMP_ROOT/source/bin/"
 cp "$ROOT/AGENTS.md" "$TMP_ROOT/source/AGENTS.md"
 cat > "$TMP_ROOT/source/bin/fm-home-seed.sh" <<'SH'
 #!/usr/bin/env bash
-mkdir -p "$2/state" "$2/config" "$2/bin"
+mkdir -p "$2/state" "$2/config" "$2/bin" "$FM_HOME/data"
 cp "$FM_HOME/bin/fm-supervision-engine-lib.sh" "$2/bin/"
+cp "$FM_HOME/config/hindsight-memory" "$2/config/hindsight-memory"
+printf '%s\n' "$1" >"$2/.fm-secondmate-home"
+printf -- '- %s - fixture (home: %s; scope: tests; projects: ; added 2026-12-03)\n' "$1" "$2" \
+  >>"$FM_HOME/data/secondmates.md"
 if [ -f "$FM_HOME/config/supervision-host-off" ]; then
   : > "$2/config/supervision-host-off"
 fi
 SH
 cat > "$TMP_ROOT/source/bin/fm-spawn.sh" <<'SH'
 #!/usr/bin/env bash
-"$FM_HOME/bin/fm-secondmate-memory.sh" gate "$1" claude "$FM_HOME/../mate" >"$FM_HOME/../gate.out" 2>&1 || exit 1
+"$FM_HOME/bin/fm-secondmate-memory.sh" gate "$1" claude "$FM_HOME/../mate" >"$FM_HOME/../gate.out" 2>&1 || {
+  cat "$FM_HOME/../gate.out" >&2
+  exit 1
+}
 # The lab's explicit socket, never TMUX_TMPDIR alone, which falls back to the
 # user's default server when its directory is missing.
 lab_tmux() { tmux -S "${TMUX_TMPDIR:?}/tmux-$(id -u)/default" "$@"; }
@@ -87,8 +94,8 @@ for mode in off on; do
   # The real launch gate passed the declared disabled mate only because the
   # lab's runtime opt-out and the mate home's MCP deny are in place.
   mate_id=$(sed -n 's/^mate_id=//p' "$lab/.fm-live-lab")
-  assert_grep "$mate_id posture=disabled " "$lab/home/config/secondmate-memory" "lab mate is not declared disabled"
-  gate() { env -u TMUX FM_HOME="$lab/home" "$lab/home/bin/fm-secondmate-memory.sh" gate "$mate_id" claude "$lab/mate" 2>&1; }
+  assert_grep "secondmate:$mate_id posture=disabled " "$lab/home/config/hindsight-memory" "lab mate is not declared disabled"
+  gate() { env -u TMUX FM_HOME="$lab/home" "$lab/home/bin/fm-hindsight-memory.sh" secondmate-gate "$mate_id" claude "$lab/mate" 2>&1; }
   out=$(HINDSIGHT_CONFIG="$lab/hindsight/coding-agent.json" gate) || fail "gate refused the lab mate with the lab opt-out and deny: $out"
   out=$(gate) && fail "gate passed the lab mate under the operator's runtime config"
   assert_contains "$out" 'fail inert claude:' "operator runtime config not refused"
