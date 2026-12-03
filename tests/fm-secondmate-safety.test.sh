@@ -121,6 +121,7 @@ test_seed_allows_overlapping_clones_and_drops_owner() {
 - beta [direct-PR] - beta project (added 2026-06-22)
 EOF
 
+  fm_test_declare_secondmate_memory "$home" local design
   FM_HOME="$home" FM_SECONDMATE_CHARTER='feature design for alpha beta' \
     FM_SECONDMATE_SCOPE='feature design for alpha beta' \
     "$ROOT/bin/fm-home-seed.sh" design "$design" alpha beta >/dev/null \
@@ -130,6 +131,7 @@ EOF
   assert_no_grep 'owns:' "$home/data/secondmates.md" "registry used the legacy owns field"
 
   # beta is shared with a second secondmate of a different scope (overlap allowed).
+  fm_test_declare_secondmate_memory "$home" local other
   FM_HOME="$home" FM_SECONDMATE_CHARTER='issue triage for beta' \
     FM_SECONDMATE_SCOPE='issue triage for beta' \
     "$ROOT/bin/fm-home-seed.sh" other "$other" beta >/dev/null 2>&1 \
@@ -170,6 +172,7 @@ test_home_seed_refuses_broken_registry_symlink() {
   fi
   grep -F 'secondmate registry is unavailable or unsafe' "$err" >/dev/null \
     || fail "home-seed validation did not explain the broken registry symlink"
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" FM_SECONDMATE_CHARTER='design domain' \
     "$ROOT/bin/fm-home-seed.sh" design "$sub" alpha >/dev/null 2>"$err"; then
     fail "home seeding accepted a broken registry symlink"
@@ -198,6 +201,7 @@ test_home_seed_refuses_unreadable_registry() {
     chmod 600 "$registry"
     fail "home-seed validation did not explain the unreadable registry"
   }
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" FM_SECONDMATE_CHARTER='design domain' \
     "$ROOT/bin/fm-home-seed.sh" design "$sub" alpha >/dev/null 2>"$err"; then
     chmod 600 "$registry"
@@ -286,6 +290,7 @@ test_home_seed_uses_treehouse_acquired_home() {
   log="$TMP_ROOT/dash-fake/tmux.log"
   lease="$TMP_ROOT/dash-fake/lease"
 
+  fm_test_declare_secondmate_memory "$home" local dash
   out=$(PATH="$fakebin:$PATH" FM_HOME="$home" FM_FAKE_TREEHOUSE_HOME="$acquired" FM_FAKE_TMUX_LOG="$log" \
     FM_FAKE_TREEHOUSE_LEASE_FILE="$lease" \
     FM_SECONDMATE_CHARTER='dash acquired scope' FM_SECONDMATE_SCOPE='dash acquired scope' \
@@ -318,6 +323,7 @@ test_home_seed_returns_treehouse_acquired_home_on_assignment_failure() {
   fakebin=$(make_fake_tmux "$TMP_ROOT/dash-fail-fake")
   log="$TMP_ROOT/dash-fail-fake/tmux.log"
 
+  fm_test_declare_secondmate_memory "$home" local dash
   if PATH="$fakebin:$PATH" FM_HOME="$home" FM_FAKE_TREEHOUSE_HOME="$acquired" FM_FAKE_TMUX_LOG="$log" \
     FM_SECONDMATE_CHARTER='dash acquired scope' FM_SECONDMATE_SCOPE='dash acquired scope' \
     "$ROOT/bin/fm-home-seed.sh" dash - alpha >/dev/null 2>"$err"; then
@@ -348,6 +354,7 @@ test_home_seed_warns_when_acquired_home_return_fails() {
   log="$TMP_ROOT/dash-return-fail-fake/tmux.log"
   lease="$TMP_ROOT/dash-return-fail-fake/lease"
 
+  fm_test_declare_secondmate_memory "$home" local dash
   if PATH="$fakebin:$PATH" FM_HOME="$home" FM_FAKE_TREEHOUSE_HOME="$acquired" FM_FAKE_TMUX_LOG="$log" \
     FM_FAKE_TREEHOUSE_LEASE_FILE="$lease" FM_FAKE_TREEHOUSE_RETURN_FAIL=1 \
     FM_SECONDMATE_CHARTER='dash acquired scope' FM_SECONDMATE_SCOPE='dash acquired scope' \
@@ -375,6 +382,7 @@ test_home_seed_does_not_return_unsafe_acquired_home() {
   fakebin=$(make_fake_tmux "$TMP_ROOT/dash-active-fake")
   log="$TMP_ROOT/dash-active-fake/tmux.log"
 
+  fm_test_declare_secondmate_memory "$home" local dash
   if PATH="$fakebin:$PATH" FM_HOME="$home" FM_FAKE_TREEHOUSE_HOME="$home" FM_FAKE_TMUX_LOG="$log" \
     "$ROOT/bin/fm-home-seed.sh" dash - alpha >/dev/null 2>"$err"; then
     fail "seed accepted an acquired home matching the active firstmate home"
@@ -386,6 +394,7 @@ test_home_seed_does_not_return_unsafe_acquired_home() {
   [ -d "$home/projects/alpha" ] || fail "unsafe acquired-home rollback removed the active home"
 
   : > "$log"
+  fm_test_declare_secondmate_memory "$home" local dash
   if PATH="$fakebin:$PATH" FM_HOME="$home" FM_FAKE_TREEHOUSE_HOME="$descendant" FM_FAKE_TMUX_LOG="$log" \
     "$ROOT/bin/fm-home-seed.sh" dash - alpha >/dev/null 2>"$err"; then
     fail "seed accepted an acquired home inside the active firstmate home"
@@ -414,6 +423,7 @@ test_home_seed_rolls_back_failed_clone() {
 - beta [direct-PR] - beta project (added 2026-06-22)
 EOF
 
+  fm_test_declare_secondmate_memory "$home" local rollback
   if FM_HOME="$home" FM_SECONDMATE_CHARTER='rollback scope' FM_SECONDMATE_SCOPE='rollback scope' \
     "$ROOT/bin/fm-home-seed.sh" rollback "$subhome" alpha beta >/dev/null 2>"$err"; then
     fail "seed succeeded even though the second project clone failed"
@@ -441,6 +451,7 @@ test_home_seed_refuses_missing_filled_charter() {
   fm_git_add_origin "$home/projects/alpha" "$TMP_ROOT/remotes/missing-charter-alpha.git"
   printf '%s\n' '- alpha [direct-PR] - alpha project (added 2026-06-22)' > "$home/data/projects.md"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha >/dev/null 2>"$err"; then
     fail "seed accepted a direct seed without a filled charter"
   fi
@@ -463,6 +474,7 @@ test_home_seed_refuses_placeholder_charter() {
   FM_HOME="$home" "$ROOT/bin/fm-brief.sh" design --secondmate alpha >/dev/null \
     || fail "placeholder charter scaffold failed"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha >/dev/null 2>"$err"; then
     fail "seed accepted an unfilled placeholder charter"
   fi
@@ -483,6 +495,7 @@ test_home_seed_refuses_empty_charter_fields() {
   fm_git_add_origin "$home/projects/alpha" "$TMP_ROOT/remotes/empty-charter-alpha.git"
   printf '%s\n' '- alpha [direct-PR] - alpha project (added 2026-06-22)' > "$home/data/projects.md"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" FM_SECONDMATE_CHARTER='   ' "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha >/dev/null 2>"$err"; then
     fail "seed accepted a whitespace-only charter"
   fi
@@ -493,6 +506,7 @@ test_home_seed_refuses_empty_charter_fields() {
   rm -rf "$home/data/design" "$subhome" "$err"
   FM_SECONDMATE_SCOPE='   ' scaffold_secondmate_charter "$home" design 'filled charter' alpha \
     || fail "empty scope fixture scaffold failed"
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha >/dev/null 2>"$err"; then
     fail "seed accepted an empty routing scope"
   fi
@@ -513,10 +527,12 @@ test_home_seed_no_projects_end_to_end() {
   fakebin=$(make_fake_tmux "$TMP_ROOT/no-projects-fake")
   log="$TMP_ROOT/no-projects-fake/tmux.log"
 
+  fm_test_declare_secondmate_memory "$home" local fdev
   out=$(FM_HOME="$home" FM_SECONDMATE_CHARTER='firstmate self-development' \
     FM_SECONDMATE_SCOPE='firstmate repo work' \
     "$ROOT/bin/fm-home-seed.sh" fdev "$sub" --no-projects) \
     || fail "project-less seed failed"
+  fm_test_drop_secondmate_memory "$home"
   sub_abs=$(cd "$sub" && pwd -P)
   printf '%s\n' "$out" | grep -F "home=$sub_abs" >/dev/null || fail "seed did not report the project-less subhome"
 
@@ -649,6 +665,7 @@ test_home_seed_refuses_projectful_reused_charter_for_projectless_home() {
   scaffold_secondmate_charter "$home" reusable 'firstmate self-development' --no-projects \
     || fail "project-less charter scaffold failed"
   printf '\n# Custom note\nThe projects above are local clones for work you supervise.\n' >> "$home/data/reusable/brief.md"
+  fm_test_declare_secondmate_memory "$home" local reusable
   FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" reusable "$reusable_sub" --no-projects >/dev/null \
     || fail "project-less seed rejected a reused project-less charter"
   assert_grep 'None. This is a project-less domain' "$reusable_sub/data/charter.md" \
@@ -660,6 +677,7 @@ test_home_seed_refuses_projectful_reused_charter_for_projectless_home() {
     "$stale_brief" > "$stale_brief_before"
   mv "$stale_brief_before" "$stale_brief"
   cp "$stale_brief" "$stale_brief_before"
+  fm_test_declare_secondmate_memory "$home" local stale
   if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" stale "$stale_sub" --no-projects >/dev/null 2>"$err"; then
     fail "project-less seed accepted a reused charter with project clones"
   fi
@@ -691,6 +709,7 @@ test_home_seed_refuses_projectless_conversion_of_populated_home() {
 EOF
   registry_before=$(cat "$sub/data/projects.md")
 
+  fm_test_declare_secondmate_memory "$home" local fdev
   if FM_HOME="$home" FM_SECONDMATE_CHARTER='firstmate self-development' \
     FM_SECONDMATE_SCOPE='firstmate repo work' \
     "$ROOT/bin/fm-home-seed.sh" fdev "$sub" --no-projects >/dev/null 2>"$err"; then
@@ -727,6 +746,7 @@ test_home_seed_spaced_name_registry_handling() {
   cat > "$sub/data/projects.md" <<EOF
 - spaced app [direct-PR] - retained project entry (added 2026-06-22)
 EOF
+  fm_test_declare_secondmate_memory "$home" local fdev
   if FM_HOME="$home" FM_SECONDMATE_CHARTER='firstmate self-development' \
     FM_SECONDMATE_SCOPE='firstmate repo work' \
     "$ROOT/bin/fm-home-seed.sh" fdev "$sub" --no-projects >/dev/null 2>"$err"; then
@@ -741,6 +761,7 @@ EOF
   cat > "$home/data/projects.md" <<EOF
 - spaced app [direct-PR] - spaced project with posture (added 2026-06-22)
 EOF
+  fm_test_declare_secondmate_memory "$home" local design
   FM_HOME="$home" FM_SECONDMATE_CHARTER='feature design for spaced app' \
     FM_SECONDMATE_SCOPE='feature design for spaced app' \
     "$ROOT/bin/fm-home-seed.sh" design "$design" "spaced app" >/dev/null \
@@ -758,6 +779,7 @@ EOF
 EOF
   local i
   for i in 1 2; do
+    fm_test_declare_secondmate_memory "$home" local design
     FM_HOME="$home" FM_SECONDMATE_CHARTER='feature design for dash app' \
       FM_SECONDMATE_SCOPE='feature design for dash app' \
       "$ROOT/bin/fm-home-seed.sh" design "$design" "dash - app" >/dev/null \
@@ -779,6 +801,7 @@ test_home_seed_refuses_projectless_home_with_uninspectable_projects() {
   fm_git_init_commit "$sub/projects/hidden-clone"
   chmod 311 "$sub/projects"
 
+  fm_test_declare_secondmate_memory "$home" local fdev
   if FM_HOME="$home" FM_SECONDMATE_CHARTER='firstmate self-development' \
     FM_SECONDMATE_SCOPE='firstmate repo work' \
     "$ROOT/bin/fm-home-seed.sh" fdev "$sub" --no-projects >/dev/null 2>"$err"; then
@@ -812,6 +835,7 @@ test_home_seed_refuses_projectless_home_with_symlinked_projects() {
   ln -s "$target" "$sub/projects"
   chmod 311 "$target"
 
+  fm_test_declare_secondmate_memory "$home" local fdev
   if FM_HOME="$home" FM_SECONDMATE_CHARTER='firstmate self-development' \
     FM_SECONDMATE_SCOPE='firstmate repo work' \
     "$ROOT/bin/fm-home-seed.sh" fdev "$sub" --no-projects >/dev/null 2>"$err"; then
@@ -846,6 +870,7 @@ test_home_seed_refuses_projectless_home_with_non_directory_projects() {
   printf '%s\n' 'retained project path' > "$sub/projects"
   projects_before=$(cat "$sub/projects")
 
+  fm_test_declare_secondmate_memory "$home" local fdev
   if FM_HOME="$home" FM_SECONDMATE_CHARTER='firstmate self-development' \
     FM_SECONDMATE_SCOPE='firstmate repo work' \
     "$ROOT/bin/fm-home-seed.sh" fdev "$sub" --no-projects >/dev/null 2>"$err"; then
@@ -877,6 +902,7 @@ test_home_seed_refuses_projectless_home_with_uninspectable_registry() {
   registry_before=$(cat "$sub/data/projects.md")
   chmod 000 "$sub/data/projects.md"
 
+  fm_test_declare_secondmate_memory "$home" local fdev
   if FM_HOME="$home" FM_SECONDMATE_CHARTER='firstmate self-development' \
     FM_SECONDMATE_SCOPE='firstmate repo work' \
     "$ROOT/bin/fm-home-seed.sh" fdev "$sub" --no-projects >/dev/null 2>"$err"; then
@@ -910,6 +936,7 @@ test_home_seed_refuses_missing_projects_without_signal() {
   err="$TMP_ROOT/missing-projects.err"
   mkdir -p "$home/projects" "$home/data" "$home/state"
 
+  fm_test_declare_secondmate_memory "$home" local fdev
   if FM_HOME="$home" FM_SECONDMATE_CHARTER='some scope' \
     "$ROOT/bin/fm-home-seed.sh" fdev "$sub" >/dev/null 2>"$err"; then
     fail "seed accepted a project-less home without the deliberate --no-projects signal"
@@ -920,6 +947,7 @@ test_home_seed_refuses_missing_projects_without_signal() {
   fi
 
   # The deliberate signal is mutually exclusive with a project list.
+  fm_test_declare_secondmate_memory "$home" local fdev
   if FM_HOME="$home" FM_SECONDMATE_CHARTER='some scope' \
     "$ROOT/bin/fm-home-seed.sh" fdev "$sub" --no-projects alpha >/dev/null 2>"$err"; then
     fail "seed accepted --no-projects combined with a project list"
@@ -938,6 +966,7 @@ test_home_seed_refuses_local_only_project() {
   fm_git_init_commit "$home/projects/alpha"
   printf '%s\n' '- alpha [local-only] - alpha project (added 2026-06-22)' > "$home/data/projects.md"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha >/dev/null 2>"$err"; then
     fail "seed allowed a local-only project into a secondmate home"
   fi
@@ -961,6 +990,7 @@ test_home_seed_refuses_an_unresolvable_registry_posture() {
   fm_git_add_origin "$home/projects/alpha" "$TMP_ROOT/remotes/unresolvable-alpha.git"
   printf '%s\n' '- alpha [local-only forge=githb] - alpha project (added 2026-06-22)' > "$home/data/projects.md"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" FM_SECONDMATE_CHARTER='design for alpha' FM_SECONDMATE_SCOPE='design for alpha' \
     "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha >/dev/null 2>"$err"; then
     fail "seed proceeded on a registry entry the parser refuses"
@@ -983,6 +1013,7 @@ test_home_seed_refuses_registry_delimiter_home() {
   fm_git_add_origin "$home/projects/alpha" "$TMP_ROOT/remotes/delimiter-alpha.git"
   printf '%s\n' '- alpha [direct-PR] - alpha project (added 2026-06-22)' > "$home/data/projects.md"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" FM_SECONDMATE_CHARTER='delimiter charter' "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha >/dev/null 2>"$err"; then
     fail "seed accepted a home path with registry delimiters"
   fi
@@ -1012,12 +1043,14 @@ test_home_seed_refuses_active_home_and_root() {
   printf '%s\n' '- alpha [direct-PR] - alpha project (added 2026-06-22)' > "$home/data/projects.md"
   scaffold_secondmate_charter "$home" design 'design domain' alpha || fail "charter scaffold failed for active-home seed test"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$home" alpha >/dev/null 2>"$err"; then
     fail "seed allowed secondmate home to reuse active FM_HOME"
   fi
   grep -F 'secondmate home cannot be the active firstmate home' "$err" >/dev/null \
     || fail "seed did not explain active FM_HOME rejection"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$active_descendant" alpha >/dev/null 2>"$err"; then
     fail "seed allowed secondmate home inside active FM_HOME"
   fi
@@ -1025,6 +1058,7 @@ test_home_seed_refuses_active_home_and_root() {
     || fail "seed did not explain active FM_HOME descendant rejection"
   [ ! -e "$home/nested" ] || fail "seed created a directory inside active FM_HOME before descendant rejection"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$active_ancestor" alpha >/dev/null 2>"$err"; then
     fail "seed allowed secondmate home to contain active FM_HOME"
   fi
@@ -1032,6 +1066,7 @@ test_home_seed_refuses_active_home_and_root() {
     || fail "seed did not explain active FM_HOME ancestor rejection"
   [ ! -f "$active_ancestor/.fm-secondmate-home" ] || fail "seed marked an ancestor of active FM_HOME"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$ROOT" alpha >/dev/null 2>"$err"; then
     fail "seed allowed secondmate home to reuse FM_ROOT"
   fi
@@ -1039,6 +1074,7 @@ test_home_seed_refuses_active_home_and_root() {
     || fail "seed did not explain FM_ROOT rejection"
 
   git clone --quiet "$ROOT" "$root_clone"
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" FM_ROOT_OVERRIDE="$root_clone" "$ROOT/bin/fm-home-seed.sh" design "$root_descendant" alpha >/dev/null 2>"$err"; then
     fail "seed allowed secondmate home inside FM_ROOT"
   fi
@@ -1048,6 +1084,7 @@ test_home_seed_refuses_active_home_and_root() {
 
   git clone --quiet "$ROOT" "$root_ancestor"
   git clone --quiet "$ROOT" "$root_inside"
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" FM_ROOT_OVERRIDE="$root_inside" "$ROOT/bin/fm-home-seed.sh" design "$root_ancestor" alpha >/dev/null 2>"$err"; then
     fail "seed allowed secondmate home to contain FM_ROOT"
   fi
@@ -1070,6 +1107,7 @@ test_home_seed_refuses_home_marked_for_another_id() {
   printf '%s\n' '- alpha [direct-PR] - alpha project (added 2026-06-22)' > "$home/data/projects.md"
   scaffold_secondmate_charter "$home" design 'design domain' alpha || fail "charter scaffold failed for marked-home seed test"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha >/dev/null 2>"$err"; then
     fail "seed reused a home marked for another secondmate"
   fi
@@ -1092,6 +1130,7 @@ test_home_seed_refuses_home_registered_to_another_id() {
   printf '%s\n' '- other - other domain (home: '"$subhome_abs"'; scope: other domain; projects: beta; added 2026-06-22)' > "$home/data/secondmates.md"
   scaffold_secondmate_charter "$home" design 'design domain' alpha || fail "charter scaffold failed for registered-home seed test"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha >/dev/null 2>"$err"; then
     fail "seed reused a home registered to another secondmate"
   fi
@@ -1111,11 +1150,13 @@ test_home_seed_refuses_reassigning_existing_id_to_different_home() {
   fm_git_add_origin "$home/projects/alpha" "$TMP_ROOT/remotes/reassign-alpha.git"
   printf '%s\n' '- alpha [direct-PR] - alpha project (added 2026-06-22)' > "$home/data/projects.md"
 
+  fm_test_declare_secondmate_memory "$home" local design
   FM_HOME="$home" FM_SECONDMATE_CHARTER='design domain' FM_SECONDMATE_SCOPE='design domain' \
     "$ROOT/bin/fm-home-seed.sh" design "$first" alpha >/dev/null \
     || fail "initial seed failed for reassigning-id test"
   first_abs=$(cd "$first" && pwd -P)
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" FM_SECONDMATE_CHARTER='design domain' FM_SECONDMATE_SCOPE='design domain' \
     "$ROOT/bin/fm-home-seed.sh" design "$second" alpha >/dev/null 2>"$err"; then
     fail "seed reassigned an existing secondmate id to a different home"
@@ -1151,6 +1192,7 @@ test_home_seed_refuses_home_overlapping_registered_home() {
 - child - child domain (home: $registered_child; scope: child domain; projects: gamma; added 2026-06-22)
 EOF
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$nested" alpha >/dev/null 2>"$err"; then
     fail "seed accepted a home inside a registered secondmate home"
   fi
@@ -1158,6 +1200,7 @@ EOF
     || fail "seed did not explain registered ancestor overlap"
   [ ! -e "$nested" ] || fail "seed created a nested home inside a registered home"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$parent" alpha >/dev/null 2>"$err"; then
     fail "seed accepted a home containing a registered secondmate home"
   fi
@@ -1177,6 +1220,7 @@ test_home_seed_refuses_remote_backed_project_without_origin() {
   printf '%s\n' '- alpha [direct-PR] - alpha project (added 2026-06-22)' > "$home/data/projects.md"
   scaffold_secondmate_charter "$home" design 'design domain' alpha || fail "charter scaffold failed for no-origin seed test"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha >/dev/null 2>"$err"; then
     fail "seed allowed remote-backed project without origin"
   fi
@@ -1199,6 +1243,7 @@ test_home_seed_refuses_existing_remote_backed_project_with_wrong_origin() {
   printf '%s\n' '- alpha [direct-PR] - alpha project (added 2026-06-22)' > "$home/data/projects.md"
   scaffold_secondmate_charter "$home" design 'design domain' alpha || fail "charter scaffold failed for wrong-origin seed test"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha >/dev/null 2>"$err"; then
     fail "seed accepted existing remote-backed project with wrong origin"
   fi
@@ -1221,6 +1266,7 @@ test_home_seed_resolves_relative_source_origins() {
   printf '%s\n' '- alpha [direct-PR] - alpha project (added 2026-06-22)' > "$home/data/projects.md"
   scaffold_secondmate_charter "$home" design 'design domain' alpha || fail "charter scaffold failed for relative origin seed test"
 
+  fm_test_declare_secondmate_memory "$home" local design
   out=$(FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha)
   subhome_abs=$(cd "$subhome" && pwd -P)
   expected=$(cd "$home/remotes/relative-alpha.git" && pwd -P)
@@ -1228,6 +1274,7 @@ test_home_seed_resolves_relative_source_origins() {
   [ -d "$subhome/projects/alpha/.git" ] || fail "relative source origin was not cloned"
   actual=$(git -C "$subhome/projects/alpha" remote get-url origin)
   [ "$actual" = "$expected" ] || fail "relative source origin was not cloned through the resolved path"
+  fm_test_declare_secondmate_memory "$home" local design
   FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha >/dev/null \
     || fail "relative source origin did not compare equal on reseed"
   pass "home seeding resolves relative source origins against the source project"
@@ -1253,6 +1300,7 @@ test_home_seed_skips_initialized_existing_no_mistakes_projects() {
   fakebin=$(make_recording_no_mistakes "$TMP_ROOT/existing-initialized-fake")
   : > "$log"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if PATH="$fakebin:$PATH" FM_FAKE_NO_MISTAKES_LOG="$log" FM_FAKE_NO_MISTAKES_FAIL_PROJECT=beta \
     FM_HOME="$home" FM_SECONDMATE_CHARTER='existing init rollback scope' FM_SECONDMATE_SCOPE='existing init rollback scope' \
     "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha beta >/dev/null 2>"$err"; then
@@ -1285,6 +1333,7 @@ test_home_seed_refuses_uninitialized_existing_no_mistakes_project() {
   fakebin=$(make_recording_no_mistakes "$TMP_ROOT/existing-uninitialized-fake")
   : > "$log"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if PATH="$fakebin:$PATH" FM_FAKE_NO_MISTAKES_LOG="$log" \
     FM_HOME="$home" FM_SECONDMATE_CHARTER='existing uninitialized scope' \
     "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha >/dev/null 2>"$err"; then
@@ -1312,6 +1361,7 @@ test_home_seed_refuses_project_destinations_outside_subhome() {
   printf '%s\n' '- alpha [direct-PR] - alpha project (added 2026-06-22)' > "$home/data/projects.md"
   scaffold_secondmate_charter "$home" design 'design domain' alpha || fail "charter scaffold failed for symlink destination seed test"
 
+  fm_test_declare_secondmate_memory "$home" local design
   if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha >/dev/null 2>"$err"; then
     fail "seed followed a subhome projects symlink outside the subhome"
   fi
@@ -1340,6 +1390,7 @@ test_home_seed_refuses_operational_dirs_outside_subhome() {
     mkdir -p "$sink"
     rm -rf "${subhome:?}/${opdir:?}"
     ln -s "$sink" "$subhome/$opdir"
+    fm_test_declare_secondmate_memory "$home" local design
     if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha >/dev/null 2>"$err"; then
       fail "seed accepted a subhome with $opdir symlinked outside the subhome"
     fi
@@ -1372,6 +1423,7 @@ test_home_seed_refuses_unsafe_leaf_files() {
     fi
     printf '%s\n' "$expected" > "$sink"
     ln -s "$sink" "$subhome/$leaf"
+    fm_test_declare_secondmate_memory "$home" local design
     if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha >/dev/null 2>"$err"; then
       fail "seed accepted symlinked leaf file $leaf"
     fi
@@ -1386,6 +1438,7 @@ test_home_seed_refuses_unsafe_leaf_files() {
     rm -rf "$subhome"
     git clone --quiet "$ROOT" "$subhome"
     mkdir -p "$subhome/$leaf"
+    fm_test_declare_secondmate_memory "$home" local design
     if FM_HOME="$home" "$ROOT/bin/fm-home-seed.sh" design "$subhome" alpha >/dev/null 2>"$err"; then
       fail "seed accepted directory leaf $leaf"
     fi
@@ -1408,6 +1461,7 @@ test_home_seed_preserves_existing_parent_binding() {
   mkdir -p "$parent_a/data" "$parent_a/state" "$parent_a/projects" \
     "$parent_b/data" "$parent_b/state" "$parent_b/projects" "$before/data"
 
+  fm_test_declare_secondmate_memory "$parent_a" local mate
   FM_HOME="$parent_a" FM_SECONDMATE_CHARTER='Durable parent reseed charter.' \
     FM_SECONDMATE_SCOPE='durable parent reseed scope' \
     "$ROOT/bin/fm-home-seed.sh" mate "$child" --no-projects >/dev/null \
@@ -1420,6 +1474,7 @@ test_home_seed_preserves_existing_parent_binding() {
     cp "$child/$leaf" "$before/$leaf"
   done
 
+  fm_test_declare_secondmate_memory "$parent_b" local mate
   if FM_HOME="$parent_b" FM_SECONDMATE_CHARTER='Replacement parent charter.' \
     FM_SECONDMATE_SCOPE='replacement parent scope' \
     "$ROOT/bin/fm-home-seed.sh" mate "$child" --no-projects > /dev/null 2>"$err"; then
@@ -1436,6 +1491,7 @@ test_home_seed_preserves_existing_parent_binding() {
   [ ! -e "$parent_b/data/secondmates.md" ] \
     || fail "mismatched-parent reseed registered the child to the replacement parent"
 
+  fm_test_declare_secondmate_memory "$parent_a" local mate
   out=$(FM_HOME="$parent_a" "$ROOT/bin/fm-home-seed.sh" mate "$child" --no-projects) \
     || fail "matching-parent reseed failed"
   printf '%s\n' "$out" | grep -F "home=$child_abs" >/dev/null \

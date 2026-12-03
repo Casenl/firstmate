@@ -536,6 +536,7 @@ if [ "${FM_TEST_PROVISION_ONLY:-0}" = 1 ]; then
 fi
 
 mkdir -p "$TMP_ROOT/seed-parent/data" "$TMP_ROOT/seed-parent/state"
+fm_test_declare_secondmate_memory "$TMP_ROOT/seed-parent" remote seed-fail
 FM_SECONDMATE_CHARTER='Failing seed charter.' FM_SECONDMATE_SCOPE='failed seed' \
   FM_FAKE_SSH_MODE=provision-block-fail seed_env "$ROOT/bin/fm-remote-home-seed.sh" \
   seed-fail remote-mac "$REMOTE_ROOT" "$TMP_ROOT/seed-fail-home" --no-projects \
@@ -548,6 +549,7 @@ while [ ! -f "$TMP_ROOT/seed.entered" ]; do
   [ "$seed_wait" -le 250 ] || fail "failing seed never reached remote provisioning"
   sleep 0.02
 done
+fm_test_declare_secondmate_memory "$TMP_ROOT/seed-parent" remote seed-keep
 FM_SECONDMATE_CHARTER='Successful seed charter.' FM_SECONDMATE_SCOPE='successful seed' \
   seed_env "$ROOT/bin/fm-remote-home-seed.sh" seed-keep remote-mac "$REMOTE_ROOT" \
   "$TMP_ROOT/seed-keep-home" --no-projects > "$TMP_ROOT/seed-keep.out" 2>&1 &
@@ -565,6 +567,7 @@ assert_present "$TMP_ROOT/seed-keep-home/.fm-secondmate-home" "serialized seed l
 pass "remote seed rollback preserves serialized competing routes"
 
 : > "$DOCTOR_LOG"
+fm_test_declare_secondmate_memory "$TMP_ROOT/seed-parent" remote seed-unknown
 if FM_SECONDMATE_CHARTER='Unknown readiness charter.' FM_SECONDMATE_SCOPE='unknown readiness' \
   FM_FAKE_SSH_MODE=doctor-fix-unknown seed_env "$ROOT/bin/fm-remote-home-seed.sh" \
   seed-unknown remote-mac "$REMOTE_ROOT" "$TMP_ROOT/seed-unknown-home" --no-projects \
@@ -587,6 +590,7 @@ pass "unknown readiness preserves its route and brief for reconciliation"
 # readiness gate before any home is created on it, and the operator must get the
 # gap text rather than a bare refusal.
 : > "$DOCTOR_LOG"
+fm_test_declare_secondmate_memory "$TMP_ROOT/seed-parent" remote seed-toolless
 if FM_SECONDMATE_CHARTER='Unready host charter.' FM_SECONDMATE_SCOPE='unready host' \
   FM_FAKE_SSH_MODE=doctor-human seed_env "$ROOT/bin/fm-remote-home-seed.sh" \
   seed-toolless remote-mac "$REMOTE_ROOT" "$TMP_ROOT/seed-toolless-home" --no-projects \
@@ -612,6 +616,7 @@ pass "remote seeding checks, repairs, and re-checks readiness, then stops on a r
 # The same gate must accept a host whose only gaps were repairable.
 : > "$DOCTOR_LOG"
 rm -f "$TMP_ROOT/doctor.repaired"
+fm_test_declare_secondmate_memory "$TMP_ROOT/seed-parent" remote seed-repair
 out=$(FM_SECONDMATE_CHARTER='Repairable host charter.' FM_SECONDMATE_SCOPE='repairable host' \
   FM_FAKE_SSH_MODE=doctor-fixable seed_env "$ROOT/bin/fm-remote-home-seed.sh" \
   seed-repair remote-mac "$REMOTE_ROOT" "$TMP_ROOT/seed-repair-home" --no-projects 2>&1) \
@@ -656,6 +661,7 @@ EOF
 BETA_ORIGIN="file://$TMP_ROOT/beta.git"
 PROJECTS_BEFORE=$(projects_snapshot "$TMP_ROOT/seed-parent/projects")
 
+fm_test_declare_secondmate_memory "$TMP_ROOT/seed-parent" remote seed-noorigin
 if FM_SECONDMATE_CHARTER='Unsupplied origin charter.' FM_SECONDMATE_SCOPE='unsupplied origin' \
   seed_env "$ROOT/bin/fm-remote-home-seed.sh" seed-noorigin remote-mac "$REMOTE_ROOT" \
   "$TMP_ROOT/seed-noorigin-home" beta > "$TMP_ROOT/seed-noorigin.out" 2>&1; then
@@ -665,6 +671,7 @@ assert_grep 'pass beta=<origin-url>' "$TMP_ROOT/seed-noorigin.out" \
   "the refusal did not name how to supply the origin"
 assert_absent "$TMP_ROOT/seed-noorigin-home" "the unresolvable origin still provisioned a remote home"
 
+fm_test_declare_secondmate_memory "$TMP_ROOT/seed-parent" remote seed-unsafe
 if FM_SECONDMATE_CHARTER='Unsafe origin charter.' FM_SECONDMATE_SCOPE='unsafe origin' \
   seed_env "$ROOT/bin/fm-remote-home-seed.sh" seed-unsafe remote-mac "$REMOTE_ROOT" \
   "$TMP_ROOT/seed-unsafe-home" 'beta=ext::git-upload-pack' \
@@ -675,6 +682,7 @@ assert_grep 'not an accepted clone URL' "$TMP_ROOT/seed-unsafe.out" \
   "the unsafe-origin refusal did not name the reason"
 assert_absent "$TMP_ROOT/seed-unsafe-home" "the unsafe origin still provisioned a remote home"
 
+fm_test_declare_secondmate_memory "$TMP_ROOT/seed-parent" remote seed-localonly
 if FM_SECONDMATE_CHARTER='Local-only charter.' FM_SECONDMATE_SCOPE='local only' \
   seed_env "$ROOT/bin/fm-remote-home-seed.sh" seed-localonly remote-mac "$REMOTE_ROOT" \
   "$TMP_ROOT/seed-localonly-home" "delta=$BETA_ORIGIN" \
@@ -684,6 +692,7 @@ fi
 assert_grep 'is local-only and cannot be provisioned remotely' "$TMP_ROOT/seed-localonly.out" \
   "the local-only refusal did not name the registered mode"
 
+fm_test_declare_secondmate_memory "$TMP_ROOT/seed-parent" remote seed-unregistered
 if FM_SECONDMATE_CHARTER='Unregistered charter.' FM_SECONDMATE_SCOPE='unregistered' \
   seed_env "$ROOT/bin/fm-remote-home-seed.sh" seed-unregistered remote-mac "$REMOTE_ROOT" \
   "$TMP_ROOT/seed-unregistered-home" "gamma=$BETA_ORIGIN" \
@@ -693,6 +702,7 @@ fi
 assert_grep 'has no registry record' "$TMP_ROOT/seed-unregistered.out" \
   "the unregistered-project refusal did not name the missing record"
 
+fm_test_declare_secondmate_memory "$TMP_ROOT/seed-parent" remote seed-noclone
 out=$(FM_SECONDMATE_CHARTER='Own beta delivery on the build Mac.' \
   FM_SECONDMATE_SCOPE='beta delivery and validation' \
   seed_env "$ROOT/bin/fm-remote-home-seed.sh" seed-noclone remote-mac "$REMOTE_ROOT" \
@@ -783,6 +793,7 @@ SH
 chmod +x "$REMOTE_ROOT/bin/git"
 
 FORGE_HOME="$TMP_ROOT/seed-forge-home"
+fm_test_declare_secondmate_memory "$TMP_ROOT/seed-parent" remote seed-forge
 out=$(FM_SECONDMATE_CHARTER='Own delivery for projects hosted anywhere.' \
   FM_SECONDMATE_SCOPE='multi-forge delivery' \
   seed_env "$ROOT/bin/fm-remote-home-seed.sh" seed-forge remote-mac "$REMOTE_ROOT" \
@@ -825,9 +836,11 @@ rm -f "$REMOTE_ROOT/bin/git"
 pass "seeding carries bitbucket, self-hosted, and scp-like origins through to the remote clone"
 
 # Provision and register the remote route from the captain-facing primary.
+fm_test_declare_secondmate_memory "$PARENT" remote ios
 out=$(FM_SECONDMATE_CHARTER='Own iOS delivery on the build Mac.' \
   FM_SECONDMATE_SCOPE='iOS implementation and Xcode validation' \
   remote_env "$ROOT/bin/fm-remote-home-seed.sh" ios remote-mac "$REMOTE_ROOT" "$REMOTE_HOME" alpha)
+fm_test_drop_secondmate_memory "$PARENT"
 assert_contains "$out" "home=remote-mac:$REMOTE_HOME" "remote seed did not report the host-qualified home"
 assert_grep 'host: remote-mac; root:' "$PARENT/data/secondmates.md" "registry did not record the remote host dimension"
 assert_present "$REMOTE_HOME/.fm-secondmate-home" "remote provisioning did not publish the identity marker"

@@ -1128,3 +1128,26 @@ fm_test_base_path_sans() {
   done
   printf '%s\n' "$dir"
 }
+
+# fm_test_declare_secondmate_memory <fm-home> <local|remote> <id>...: declare a
+# disabled Hindsight memory posture for each id not yet declared, which
+# bin/fm-home-seed.sh and bin/fm-remote-home-seed.sh require before seeding a
+# new secondmate (docs/secondmate-memory.md).
+fm_test_declare_secondmate_memory() {
+  local home=$1 placement=$2 id file
+  shift 2
+  file="$home/config/secondmate-memory"
+  mkdir -p "$home/config" || return 1
+  for id in "$@"; do
+    [ ! -f "$file" ] || ! grep -q "^$id " "$file" || continue
+    printf '%s posture=disabled bank=none harnesses=none placement=%s\n' "$id" "$placement" >>"$file" || return 1
+  done
+}
+
+# fm_test_drop_secondmate_memory <fm-home>: remove the declarations once a seed
+# is done, for a suite whose later launches run under the real account home
+# (remote jobs always do), so those launches keep the undeclared path and never
+# read the operator's own Hindsight setup.
+fm_test_drop_secondmate_memory() {
+  rm -f "$1/config/secondmate-memory"
+}

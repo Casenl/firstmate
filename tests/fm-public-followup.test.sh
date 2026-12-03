@@ -846,6 +846,7 @@ esac
 exec "$FM_TEST_REAL_MV" "$@"
 SH
   chmod +x "$fakebin/mv"
+  fm_test_declare_secondmate_memory "$parent" local mate
   PATH="$fakebin:$PATH" FM_HOME="$parent" \
     FM_SECONDMATE_CHARTER='Local publication-order regression charter.' \
     FM_TEST_REAL_MV="$real_mv" FM_TEST_PUBLISH_ENTERED="$entered" \
@@ -874,6 +875,7 @@ test_secondmate_teardown_resolves_parent_from_durable_record_when_env_lost() {
   local parent child parent_resolved
   parent=$(make_home teardown-durable-parent)
   child="$TMP_ROOT/teardown-durable-child"
+  fm_test_declare_secondmate_memory "$parent" local mate
   FM_SECONDMATE_CHARTER='Durable-record regression charter.' \
     FM_HOME="$parent" "$ROOT/bin/fm-home-seed.sh" mate "$child" --no-projects >/dev/null \
     || fail "real secondmate seeding failed"
@@ -911,6 +913,7 @@ test_secondmate_teardown_durable_record_missing_parent_registration_still_refuse
   local parent child parent_resolved
   parent=$(make_home teardown-durable-missing-parent relay-off)
   child="$TMP_ROOT/teardown-durable-missing-child"
+  fm_test_declare_secondmate_memory "$parent" local mate
   FM_SECONDMATE_CHARTER='Durable-record missing-registration regression charter.' \
     FM_HOME="$parent" "$ROOT/bin/fm-home-seed.sh" mate "$child" --no-projects >/dev/null \
     || fail "real secondmate seeding failed"
@@ -942,6 +945,7 @@ test_secondmate_teardown_durable_record_with_unknown_field_succeeds() {
   local parent parent_alias child parent_resolved rc out
   parent=$(make_home teardown-durable-clean-parent relay-off)
   child="$TMP_ROOT/teardown-durable-clean-child"
+  fm_test_declare_secondmate_memory "$parent" local mate
   FM_SECONDMATE_CHARTER='Durable-record clean-cleanup regression charter.' \
     FM_HOME="$parent" "$ROOT/bin/fm-home-seed.sh" mate "$child" --no-projects >/dev/null \
     || fail "real secondmate seeding failed"
@@ -977,6 +981,7 @@ test_secondmate_teardown_rejects_conflicting_live_and_durable_parent_bindings() 
   durable_parent=$(make_home teardown-durable-conflict-recorded relay-off)
   live_parent=$(make_home teardown-durable-conflict-live relay-off)
   child="$TMP_ROOT/teardown-durable-conflict-child"
+  fm_test_declare_secondmate_memory "$durable_parent" local mate
   FM_SECONDMATE_CHARTER='Durable-record conflict regression charter.' \
     FM_HOME="$durable_parent" "$ROOT/bin/fm-home-seed.sh" mate "$child" --no-projects >/dev/null \
     || fail "real secondmate seeding failed"
@@ -1010,6 +1015,7 @@ test_secondmate_teardown_rejects_unsafe_durable_parent_records() {
   for case_name in symlink invalid-route duplicate-route remote-parent-home local-parent-host; do
     parent=$(make_home "teardown-durable-$case_name-parent" relay-off)
     child="$TMP_ROOT/teardown-durable-$case_name-child"
+    fm_test_declare_secondmate_memory "$parent" local mate
     FM_SECONDMATE_CHARTER='Unsafe durable-record regression charter.' \
       FM_HOME="$parent" "$ROOT/bin/fm-home-seed.sh" mate "$child" --no-projects >/dev/null \
       || fail "real secondmate seeding failed for $case_name"
@@ -1071,6 +1077,7 @@ test_secondmate_teardown_rejects_nul_bearing_durable_parent_record() {
   local parent child parent_resolved pre suf record
   parent=$(make_home teardown-durable-nul-parent relay-off)
   child="$TMP_ROOT/teardown-durable-nul-child"
+  fm_test_declare_secondmate_memory "$parent" local mate
   FM_SECONDMATE_CHARTER='Durable-record NUL regression charter.' \
     FM_HOME="$parent" "$ROOT/bin/fm-home-seed.sh" mate "$child" --no-projects >/dev/null \
     || fail "real secondmate seeding failed"
@@ -1504,6 +1511,7 @@ test_dropped_baton_now_surfaces_open_loop() {
   local parent child log
   parent=$(make_home baton-parent)
   child="$TMP_ROOT/baton-child"
+  fm_test_declare_secondmate_memory "$parent" local mate
   FM_SECONDMATE_CHARTER='Baton repro charter.' FM_HOME="$parent" \
     "$ROOT/bin/fm-home-seed.sh" mate "$child" --no-projects >/dev/null || fail "seed failed"
   child=$(cd "$child" && pwd -P)
@@ -1554,6 +1562,7 @@ test_control_registered_followon_is_guarded() {
   local parent child
   parent=$(make_home baton-control-parent)
   child="$TMP_ROOT/baton-control-child"
+  fm_test_declare_secondmate_memory "$parent" local mate
   FM_SECONDMATE_CHARTER='Baton control charter.' FM_HOME="$parent" \
     "$ROOT/bin/fm-home-seed.sh" mate "$child" --no-projects >/dev/null || fail "seed failed"
   child=$(cd "$child" && pwd -P)

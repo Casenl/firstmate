@@ -1573,8 +1573,8 @@ Blank lines and `#` comments are ignored.
 An id may appear once, and `bank=none` and `harnesses=none` are accepted only with `posture=disabled`.
 A malformed file refuses every secondmate launch and seed until it is fixed, so no secondmate starts on a guessed posture.
 
-A secondmate without a line keeps its memory behavior exactly as it was, and its launch prints one `SECONDMATE_MEMORY:` notice while this file exists.
-Once the file exists, seeding a new secondmate requires its line first; `posture=disabled bank=none harnesses=none` is an explicit choice.
+An existing secondmate without a line keeps its memory behavior exactly as it was, and each launch prints one `SECONDMATE_MEMORY: WARNING:` line asking for its declaration.
+Seeding a new secondmate, local or remote, requires its line first, even before this file exists; `posture=disabled bank=none harnesses=none` is an explicit choice.
 The file holds no tokens, URLs, or host paths: credentials stay in each host's own runtime configuration.
 
 ## Harness support

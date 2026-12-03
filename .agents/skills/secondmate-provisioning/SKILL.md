@@ -59,7 +59,7 @@ The scaffolded charter, later copied to `data/charter.md`, owns the standard lif
 Preserve the generated charter sections unless the domain genuinely needs a hard rule.
 
 Declare the secondmate's Hindsight memory posture before seeding, choosing it from the charter: only a secondmate whose charter owns a named bank may be `recall-and-retain`, and an execution-only secondmate is `recall-only` or `disabled`, never a conversation-memory owner.
-[Secondmate memory](../../../docs/secondmate-memory.md) owns host setup, the launch gate, relaunch, verification, and migration; once the home keeps `config/secondmate-memory`, both seed commands refuse a new secondmate without its line.
+[Secondmate memory](../../../docs/secondmate-memory.md) owns host setup, the launch gate, relaunch, verification, and migration; both seed commands refuse a new secondmate without its line in `config/secondmate-memory`, even before that file exists.
 
 Provision a local persistent home and registry entry after the charter is filled:
 

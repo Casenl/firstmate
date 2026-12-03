@@ -28,7 +28,13 @@ For a memory-using secondmate, the host needs:
 - the runtime's `SessionStart` and `UserPromptSubmit` hooks, plus its `Stop` hook for `recall-and-retain`, in each declared harness's user settings: `settings.json` in the Claude configuration directory the secondmate launches with (its account pin, else `CLAUDE_CONFIG_DIR`, else `~/.claude`), and `hooks.json` in `CODEX_HOME` (default `~/.codex`) for Codex;
 - an entry in the runtime's `mapPathToBank` mapping the secondmate home to its declared bank, which both opts the home in and pins the exact bank;
 - for `recall-only`, `retainSessions: false` and `writeTools: false` for that home, for example in a `paths` section keyed by the home or a `banks` section for its bank;
+- for `recall-only` and `disabled`, no Hindsight MCP server or plugin left available to the harness in that home, because such a server exposes its own retain tool outside the runtime hooks;
 - a token for the server, unless the runtime uses its local daemon.
+
+A server or plugin counts as Hindsight when its name or definition mentions `hindsight`.
+For Claude, the check reads the account's `.claude.json` (top-level servers and the entries for the home and its ancestors), the account's and the home's settings files, and the home's `.mcp.json`; deny a server for one home with a `mcp__<server>` rule under `permissions.deny` in the home's `.claude/settings.local.json`, and switch a plugin off there under `enabledPlugins`.
+For Codex, the check reads `config.toml` in `CODEX_HOME` and in the home's `.codex` directory; switch a server off for one home with `enabled = false` in its `[mcp_servers.<server>]` table there.
+A configuration file that is unreadable or not valid fails the check, and the output names only servers, plugins, and file paths, never a URL, header, argument, or token.
 
 Setting `optInOnly: true` keeps every directory that is not mapped inert, which is the safest base for a host shared with other agents.
 The posture must hold in the runtime's configuration file itself, because environment fallbacks never override a value that file sets and an agent started outside Firstmate reads the same file.
@@ -36,6 +42,7 @@ The posture must hold in the runtime's configuration file itself, because enviro
 ### Local and remote boundaries
 
 A local secondmate shares this machine's user account, runtime, and token file with the primary, so its bank mapping and posture overrides live in the same runtime configuration as the primary's.
+It also loads the primary's user-scope MCP servers, so a `recall-only` or `disabled` local secondmate needs the home-level denials above when the primary uses Hindsight MCP servers.
 A remote secondmate's host keeps its own runtime, its own token, and its own runtime configuration; nothing is transferred from the primary.
 Installing the runtime and placing a token on a remote host is an explicit, approved prerequisite for that host, done by its operator there.
 A Claude secondmate on a remote host is checked against the Claude account pin in its own home's configuration, which is the one its host-local launch reads.
@@ -50,12 +57,14 @@ operations posture=recall-only bank=personal-context harnesses=claude placement=
 ```
 
 Run `bin/fm-secondmate-memory.sh validate` after editing.
-Once the file exists, a new secondmate cannot be seeded until it has a line.
+A new secondmate cannot be seeded, locally or remotely, until it has a line, even before the file exists; `posture=disabled bank=none harnesses=none` is an explicit choice.
 
 ## Check a secondmate
 
 `bin/fm-secondmate-memory.sh check <id>` runs on the secondmate's own host and checks the runtime, the declared harnesses' hooks, the runtime's effective settings for the home (opt-in, exact bank, `retainSessions`, `writeTools`, token presence), and the server's reachability.
+A `recall-only` or `disabled` secondmate also fails while a Hindsight MCP server or plugin stays available to it.
 A `disabled` secondmate passes only when the runtime would stay inert for its home.
+The check needs `node` on the host for every posture.
 The output names each check with paths, bank ids, and booleans only.
 
 Every launch, relaunch, and recovery of a declared secondmate runs the same check without the reachability probe and refuses on any mismatch.
@@ -82,7 +91,7 @@ Pass `--since <epoch-seconds>` to count only events after a relaunch.
 
 ## Migrate an existing secondmate
 
-Nothing changes for a secondmate without a declaration: it launches exactly as before, and each launch prints one `SECONDMATE_MEMORY:` notice while `config/secondmate-memory` exists.
+Nothing changes for an existing secondmate without a declaration: it launches exactly as before, and each launch prints one `SECONDMATE_MEMORY: WARNING:` line asking you to declare it, whether or not `config/secondmate-memory` exists.
 `bin/fm-secondmate-memory.sh status` lists every routed secondmate as declared or undeclared.
 To migrate one, set up its host, add its line, run `check` until it passes, relaunch it, and run `verify`.
 Removing a line returns a local secondmate to its previous behavior at its next launch.
@@ -92,3 +101,4 @@ A remote host keeps its last launch marker until you remove `state/hindsight-mem
 
 Verification covers the runtime's Claude Code and Codex hook integrations, the two harnesses a memory-using declaration may name.
 A `disabled` declaration on a secondmate running another harness proves only that the Claude and Codex hooks would stay inert for its home.
+The MCP check recognizes a Hindsight server or plugin only by the word `hindsight` in its name or definition, so a server that reaches Hindsight under another name and address is not detected.

@@ -869,8 +869,8 @@ seed_home() {
   trap seed_exit_cleanup EXIT
 
   validate_registry
-  # A home that keeps memory declarations requires one for every new
-  # secondmate before anything is created (bin/fm-secondmate-memory.sh).
+  # Every new secondmate needs a memory declaration (config/secondmate-memory)
+  # before anything is created (bin/fm-secondmate-memory.sh seed-check).
   FM_HOME="$FM_HOME" FM_DATA_OVERRIDE="$DATA" "$SCRIPT_DIR/fm-secondmate-memory.sh" seed-check "$id" local || return 1
   for project in "$@"; do
     validate_seed_project "$project"

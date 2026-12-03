@@ -31,9 +31,11 @@
 #              native runtime, the declared harnesses' hooks in that harness's
 #              user settings, the runtime's effective configuration for the
 #              home (opt-in, exact bank, retainSessions, writeTools, token
-#              presence), and, unless --offline, a /v1/version reachability
-#              probe. It also requires the secondmate's resolved harness to be
-#              one the declaration covers. Exit 3 when undeclared.
+#              presence), for recall-only and disabled that no Hindsight MCP
+#              server or plugin the harness would load stays available, and,
+#              unless --offline, a /v1/version reachability probe. It also
+#              requires the secondmate's resolved harness to be one the
+#              declaration covers. Exit 3 when undeclared.
 # verify       reads the runtime's own diagnostic events recorded for this
 #              secondmate since its launch under the declaration (the launch
 #              points HINDSIGHT_DIAG_FILE at <home>/state/hindsight-memory/
@@ -44,9 +46,9 @@
 # gate         is called by bin/fm-spawn.sh before every secondmate launch it
 #              owns (never by the host-local leg of a remote launch, whose
 #              parent already ran it). Undeclared: removes a stale launch
-#              marker from a local home, prints one SECONDMATE_MEMORY: notice
-#              when this home keeps a declaration file at all, and succeeds so
-#              the launch proceeds unchanged. Declared: refuses unless the
+#              marker from a local home, prints one SECONDMATE_MEMORY:
+#              migration warning, and succeeds so the launch proceeds
+#              unchanged. Declared: refuses unless the
 #              declared placement matches the route and an --offline check
 #              passes, then writes the launch marker
 #              <home>/state/hindsight-memory/declaration that makes fm-spawn
@@ -54,11 +56,11 @@
 #              outage degrades the runtime to memoryless turns and can neither
 #              write nor widen memory, so it must not strand recovery.
 # seed-check   is called by bin/fm-home-seed.sh and bin/fm-remote-home-seed.sh
-#              before they change anything. When this home keeps no declaration
-#              file it succeeds silently. Otherwise a malformed file or a
-#              placement mismatch refuses, and an undeclared id refuses unless
-#              data/secondmates.md already registers it (a re-seed), which only
-#              prints the SECONDMATE_MEMORY: notice.
+#              before they change anything. A malformed file or a placement
+#              mismatch refuses, and an undeclared id refuses, whether or not
+#              the declaration file exists yet, unless data/secondmates.md
+#              already registers it (a re-seed), which only prints the
+#              SECONDMATE_MEMORY: migration warning.
 # probe        is the host-side primitive behind check and gate; it resolves a
 #              Claude secondmate's account pin (bin/fm-worker-account-lib.sh)
 #              from this home's config, or with --home-account (a remote
@@ -174,7 +176,7 @@ decl_text() { # <id>
 }
 
 undeclared_notice() { # <id>
-  echo "SECONDMATE_MEMORY: secondmate $1 has no memory declaration in config/secondmate-memory; its Hindsight memory behavior is left unchanged ($DOC#migrate-an-existing-secondmate)" >&2
+  echo "SECONDMATE_MEMORY: WARNING: secondmate $1 has no memory declaration in config/secondmate-memory; its Hindsight memory behavior is left unchanged and unchecked until you declare it ($DOC#migrate-an-existing-secondmate)" >&2
 }
 
 # route_resolve <id>: ROUTE_REGISTERED, ROUTE_PLACEMENT, ROUTE_HOME.
@@ -298,18 +300,14 @@ cmd_probe() {
     fi
   fi
   if ! command -v node >/dev/null 2>&1; then
-    if [ "$posture" != disabled ]; then
-      probe_fail runtime "node is not on PATH; the native runtime cannot run"
-      return 1
-    fi
-    printf 'ok inert: node is not on PATH, so no memory hook can run\nverdict pass\n'
-  else
-    args=(config "$home" "$posture" "$bank" "$harnesses")
-    [ "$offline" -eq 0 ] || args+=(--offline)
-    node "$SCRIPT_DIR/fm-secondmate-memory-probe.mjs" "${args[@]}"
-    rc=$?
-    [ "$rc" -eq 0 ] || return "$rc"
+    probe_fail node "node is not on PATH, so this host's memory posture cannot be inspected"
+    return 1
   fi
+  args=(config "$home" "$posture" "$bank" "$harnesses")
+  [ "$offline" -eq 0 ] || args+=(--offline)
+  node "$SCRIPT_DIR/fm-secondmate-memory-probe.mjs" "${args[@]}"
+  rc=$?
+  [ "$rc" -eq 0 ] || return "$rc"
   [ "$mark" -eq 1 ] || return 0
   mark_write "$home" "$posture" "$bank" "$harnesses" || {
     probe_fail marker "could not write $home/$MARK_SUBDIR/declaration"
@@ -396,7 +394,7 @@ cmd_gate() {
   rc=$?
   if [ "$rc" -eq 3 ]; then
     [ -z "$home" ] || rm -f "$home/$MARK_SUBDIR/declaration"
-    [ ! -e "$DECL" ] || undeclared_notice "$id"
+    undeclared_notice "$id"
     return 0
   fi
   if [ "$rc" -ne 0 ]; then
@@ -421,7 +419,6 @@ cmd_gate() {
 cmd_seed_check() {
   local id=$1 placement=$2 rc
   case "$placement" in local | remote) ;; *) usage ;; esac
-  [ -e "$DECL" ] || [ -L "$DECL" ] || return 0
   decl_lookup "$id"
   rc=$?
   case "$rc" in
@@ -436,7 +433,7 @@ cmd_seed_check() {
         undeclared_notice "$id"
         return 0
       fi
-      echo "error: declare secondmate $id's memory posture in config/secondmate-memory before seeding it (posture=disabled bank=none harnesses=none placement=$placement is an explicit choice; $DOC)" >&2
+      echo "error: declare secondmate $id's memory posture in config/secondmate-memory before seeding it (posture=disabled bank=none harnesses=none placement=$placement is an explicit choice; $DOC#declare-a-secondmate)" >&2
       return 1
       ;;
     *)

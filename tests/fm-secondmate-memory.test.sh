@@ -9,7 +9,9 @@
 # real Hindsight setup. Covered: the declaration schema, backward compatibility
 # for undeclared secondmates, both supported harnesses, recall-only
 # enforcement, disabled inertness, missing runtime, hooks, config, token, and
-# connectivity, a wrong bank, the launch gate and seed gate, the remote route
+# connectivity, a wrong bank, Hindsight MCP servers and plugins left
+# available to a recall-only or disabled secondmate, the launch gate and seed
+# gate, the remote route
 # through fm-on.sh, event-based verification, and that no token, prompt, or
 # session id is ever printed.
 set -u
@@ -147,9 +149,9 @@ test_undeclared_secondmates_unchanged() {
   local w out
   w=$(new_world undeclared)
   ready_host "$w"
-  # No declaration file at all: silent, no marker, success.
+  # No declaration file at all: a migration warning, no marker, success.
   out=$(mem "$w" gate mate claude "$w/m" 2>&1) || fail "gate refused an undeclared secondmate"
-  assert_equals '' "$out" "gate spoke for a home without a declaration file"
+  assert_contains "$out" 'SECONDMATE_MEMORY: WARNING: secondmate mate has no memory declaration' "no warning without a declaration file"
   assert_absent "$w/m/state/hindsight-memory/declaration" "gate marked an undeclared secondmate"
   # A declaration file that does not name this secondmate: notice, stale
   # marker removed, the diagnostic log it already wrote kept.
@@ -158,7 +160,7 @@ test_undeclared_secondmates_unchanged() {
   printf 'posture=recall-only\n' >"$w/m/state/hindsight-memory/declaration"
   printf '{}\n' >"$w/m/state/hindsight-memory/diag.jsonl"
   out=$(mem "$w" gate mate claude "$w/m" 2>&1) || fail "gate refused an undeclared secondmate"
-  assert_contains "$out" 'SECONDMATE_MEMORY: secondmate mate has no memory declaration' "no migration notice"
+  assert_contains "$out" 'SECONDMATE_MEMORY: WARNING: secondmate mate has no memory declaration' "no migration notice"
   assert_absent "$w/m/state/hindsight-memory/declaration" "stale marker survived"
   assert_present "$w/m/state/hindsight-memory/diag.jsonl" "gate removed recorded evidence"
   out=$(mem "$w" status)
@@ -433,6 +435,15 @@ test_remote_route() {
   declare_mate "$w" 'rmate posture=recall-only bank=bank-good harnesses=claude placement=local'
   out=$(rmem "$w" gate rmate claude 2>&1) && fail "gate accepted a placement that contradicts the route"
   assert_contains "$out" 'routes it as remote' "placement contradiction not named"
+  # The host's own MCP configuration decides, never the primary's.
+  declare_mate "$w" 'rmate posture=recall-only bank=bank-good harnesses=claude placement=remote'
+  write_config "$w/ru" "{\"serverMode\":\"self-hosted\",\"apiUrl\":\"http://127.0.0.1:1\",\"apiToken\":\"$TOKEN\",\"optInOnly\":true,\"resolveWorktrees\":false,\"mapPathToBank\":{\"$w/m\":\"bank-good\"},\"retainSessions\":false,\"writeTools\":false}"
+  claude_state "$w/u" "{\"mcpServers\":{\"hindsight\":$HS_SERVER}}"
+  rmem "$w" check rmate --offline >/dev/null || fail "the primary's MCP server refused a remote secondmate"
+  claude_state "$w/pinned-claude" "{\"mcpServers\":{\"hindsight\":$HS_SERVER}}"
+  out=$(rmem "$w" check rmate --offline) && fail "the remote account's Hindsight MCP server passed"
+  assert_contains "$out" "fail mcp claude: Hindsight MCP server hindsight from $w/pinned-claude/.claude.json" "remote account server not named"
+  no_secret "$out" "remote mcp check"
   pass "a remote secondmate is checked on its own host with its own account pin"
 }
 
@@ -441,8 +452,15 @@ test_seed_requires_declaration() {
   w=$(new_world seed)
   mkdir -p "$w/h/projects"
   sub="$w/fresh-home"
-  # A home that keeps no declaration file seeds exactly as before.
-  mem "$w" seed-check fresh local || fail "seed-check refused a home without declarations"
+  # A home that keeps no declaration file still needs one for a new secondmate.
+  out=$(FM_HOME="$w/h" FM_SECONDMATE_CHARTER='memory test charter' "$ROOT/bin/fm-home-seed.sh" fresh "$sub" --no-projects 2>&1) \
+    && fail "seed accepted a new secondmate in a home without declarations"
+  assert_contains "$out" "declare secondmate fresh's memory posture" "seed refusal without a file not explained"
+  assert_absent "$sub/.fm-secondmate-home" "refused seed created the home"
+  out=$(mem "$w" seed-check rfresh remote 2>&1) && fail "remote seed-check accepted an undeclared secondmate"
+  assert_contains "$out" 'placement=remote' "remote seed refusal did not name the placement"
+  out=$(mem "$w" seed-check mate local 2>&1) || fail "seed-check refused a registered secondmate without a file"
+  assert_contains "$out" 'SECONDMATE_MEMORY: WARNING:' "re-seed warning missing without a file"
   declare_mate "$w" 'other posture=disabled bank=none harnesses=none placement=local'
   out=$(FM_HOME="$w/h" FM_SECONDMATE_CHARTER='memory test charter' "$ROOT/bin/fm-home-seed.sh" fresh "$sub" --no-projects 2>&1) \
     && fail "seed accepted an undeclared new secondmate"
@@ -459,7 +477,91 @@ test_seed_requires_declaration() {
   FM_HOME="$w/h" FM_SECONDMATE_CHARTER='memory test charter' "$ROOT/bin/fm-home-seed.sh" fresh "$sub" --no-projects >/dev/null \
     || fail "seed refused a declared secondmate"
   assert_grep '- fresh -' "$w/h/data/secondmates.md" "declared seed did not register the route"
-  pass "a home that keeps declarations requires one before seeding a new secondmate"
+  pass "every new secondmate needs a declaration before seeding, with or without the file"
+}
+
+# claude_state <user-home> <json>: the Claude account's state file, which holds
+# user-scope and per-project MCP servers.
+claude_state() { printf '%s\n' "$2" >"$1/.claude.json"; }
+HS_SERVER='{"type":"http","url":"https://hindsight.example.invalid/mcp/personal","headers":{"Authorization":"Bearer '"$TOKEN"'"}}'
+
+test_recall_only_refuses_hindsight_mcp() {
+  local w out
+  w=$(new_world mcp)
+  ready_host "$w" ",\"retainSessions\":false,\"writeTools\":false"
+  declare_mate "$w" 'mate posture=recall-only bank=bank-good harnesses=claude,codex placement=local'
+  mem "$w" check mate --offline >/dev/null || fail "a recall-only host with no MCP servers failed"
+  # A user-scope Hindsight server shared with the primary keeps a retain tool.
+  claude_state "$w/u" "{\"mcpServers\":{\"personal-memory\":$HS_SERVER,\"wiki\":{\"command\":\"wiki-mcp\"}}}"
+  out=$(mem "$w" check mate --offline) && fail "recall-only passed with a Hindsight MCP server"
+  assert_contains "$out" "fail mcp claude: Hindsight MCP server personal-memory from $w/u/.claude.json" "user-scope server not named"
+  assert_not_contains "$out" 'wiki' "an unrelated server was reported"
+  assert_not_contains "$out" 'example.invalid' "the server url was printed"
+  no_secret "$out" "mcp check"
+  out=$(mem "$w" gate mate claude "$w/m" 2>&1) && fail "gate launched a recall-only secondmate with a Hindsight MCP server"
+  assert_contains "$out" 'fail mcp claude:' "gate refusal did not name the MCP server"
+  assert_absent "$w/m/state/hindsight-memory/declaration" "refused gate wrote a marker"
+  # A whole-server deny in the home's own settings removes it for this home only.
+  mkdir -p "$w/m/.claude"
+  printf '{"permissions":{"deny":["mcp__personal-memory__retain"]}}\n' >"$w/m/.claude/settings.local.json"
+  mem "$w" check mate --offline >/dev/null && fail "denying only retain counted as removing the server"
+  printf '{"permissions":{"deny":["mcp__personal-memory"]}}\n' >"$w/m/.claude/settings.local.json"
+  out=$(mem "$w" check mate --offline) || fail "a denied server still refused: $out"
+  assert_contains "$out" 'ok mcp claude: no Hindsight MCP server or plugin' "denied server not accepted"
+  # Project-scope entries for the home or an ancestor, .mcp.json, and plugins count too.
+  claude_state "$w/u" "{\"projects\":{\"$w\":{\"mcpServers\":{\"memory\":{\"command\":\"npx\",\"args\":[\"hindsight-mcp\"]}}}}}"
+  out=$(mem "$w" check mate --offline) && fail "an ancestor project server passed"
+  assert_contains "$out" 'Hindsight MCP server memory' "ancestor project server not named"
+  assert_not_contains "$out" 'hindsight-mcp' "server args were printed"
+  claude_state "$w/u" '{}'
+  printf '{"mcpServers":{"hindsight":{"command":"x"}}}\n' >"$w/m/.mcp.json"
+  mem "$w" check mate --offline >/dev/null && fail "a project .mcp.json server passed"
+  rm -f "$w/m/.mcp.json"
+  node -e 'const fs=require("fs");const p=process.argv[1];const s=JSON.parse(fs.readFileSync(p));s.enabledPlugins={"hindsight-memory@market":true};fs.writeFileSync(p,JSON.stringify(s))' "$w/u/.claude/settings.json"
+  out=$(mem "$w" check mate --offline) && fail "an enabled Hindsight plugin passed"
+  assert_contains "$out" 'Hindsight plugin hindsight-memory@market' "plugin not named"
+  printf '{"enabledPlugins":{"hindsight-memory@market":false}}\n' >"$w/m/.claude/settings.local.json"
+  mem "$w" check mate --offline >/dev/null || fail "a plugin switched off for the home still refused"
+  # An unreadable state file cannot prove anything.
+  printf '{"mcpServers": ' >"$w/u/.claude.json"
+  out=$(mem "$w" check mate --offline) && fail "an invalid .claude.json passed"
+  assert_contains "$out" "fail mcp claude: $w/u/.claude.json is unreadable" "invalid state file not named"
+  claude_state "$w/u" '{}'
+  # Codex: a Hindsight server in config.toml, switched off only for this home.
+  mkdir -p "$w/u/.codex" "$w/m/.codex"
+  printf '[mcp_servers.wiki]\ncommand = "wiki"\n\n[mcp_servers.recall_bank]\nurl = "https://hs.example.invalid/mcp/x"\n\n[mcp_servers.recall_bank.http_headers]\nX-Hindsight-Token = "%s"\n' "$TOKEN" >"$w/u/.codex/config.toml"
+  out=$(mem "$w" check mate --offline) && fail "recall-only passed with a Codex Hindsight server"
+  assert_contains "$out" "fail mcp codex: Hindsight MCP server recall_bank from $w/u/.codex/config.toml" "codex server not named"
+  assert_not_contains "$out" 'example.invalid' "the codex server url was printed"
+  no_secret "$out" "codex mcp check"
+  printf '[mcp_servers.recall_bank]\nenabled = false\n' >"$w/m/.codex/config.toml"
+  out=$(mem "$w" check mate --offline) || fail "a Codex server switched off for the home still refused: $out"
+  assert_contains "$out" 'ok mcp codex:' "switched-off codex server not accepted"
+  printf 'mcp_servers.other = { command = "hindsight" }\n' >"$w/m/.codex/config.toml"
+  out=$(mem "$w" check mate --offline) && fail "an unread mcp_servers form passed"
+  assert_contains "$out" "fail mcp codex: $w/m/.codex/config.toml is unreadable or not a form" "unread form not named"
+  # A recall-and-retain secondmate may keep its MCP servers.
+  rm -f "$w/m/.codex/config.toml"
+  ready_host "$w"
+  declare_mate "$w" 'mate posture=recall-and-retain bank=bank-good harnesses=claude,codex placement=local'
+  out=$(mem "$w" check mate --offline) || fail "recall-and-retain was refused for an MCP server: $out"
+  assert_not_contains "$out" ' mcp claude:' "recall-and-retain was checked for MCP servers"
+  pass "recall-only refuses any Hindsight MCP server or plugin left available, without printing its definition"
+}
+
+test_disabled_refuses_hindsight_mcp() {
+  local w out
+  w=$(new_world mcp-disabled)
+  declare_mate "$w" 'mate posture=disabled bank=none harnesses=none placement=local'
+  mkdir -p "$w/u/.codex"
+  printf '[mcp_servers.hindsight]\ncommand = "hs"\n' >"$w/u/.codex/config.toml"
+  # No runtime at all, yet the MCP server alone is a retain path.
+  out=$(mem "$w" check mate --offline) && fail "disabled passed with a Hindsight MCP server"
+  assert_contains "$out" 'fail mcp codex: Hindsight MCP server hindsight' "disabled MCP server not named"
+  out=$(mem "$w" gate mate claude "$w/m" 2>&1) && fail "gate launched a disabled secondmate with a Hindsight MCP server"
+  printf '[mcp_servers.hindsight]\nenabled = false\n' >"$w/u/.codex/config.toml"
+  mem "$w" check mate --offline >/dev/null || fail "a disabled server still refused"
+  pass "disabled refuses a Hindsight MCP server even with no runtime installed"
 }
 
 test_spawn_gate_and_launch_env() {
@@ -532,5 +634,7 @@ fm_test_run \
   test_verify_events \
   test_remote_route \
   test_seed_requires_declaration \
+  test_recall_only_refuses_hindsight_mcp \
+  test_disabled_refuses_hindsight_mcp \
   test_spawn_gate_and_launch_env \
   test_spawn_undeclared_launch_unchanged

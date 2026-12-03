@@ -1537,7 +1537,7 @@ spawn_remote_secondmate() {
   fi
   # Declared Hindsight memory posture, checked on the host before anything is
   # transferred (bin/fm-secondmate-memory.sh gate); an undeclared route makes
-  # no extra SSH call and launches exactly as before.
+  # no extra SSH call and launches as before after a migration warning.
   rc=0
   FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
     "$SCRIPT_DIR/fm-secondmate-memory.sh" gate "$id" "$harness" || rc=$?
@@ -4258,10 +4258,10 @@ if [ "$KIND" = secondmate ]; then
     exit 1
   }
   # Declared Hindsight memory posture (bin/fm-secondmate-memory.sh gate): an
-  # undeclared secondmate launches exactly as before; a declared one refuses
-  # unless its host matches the declaration. The parent of a remote launch
-  # already ran this gate, so the host-local leg skips it with the other
-  # parent-owned convergence legs.
+  # undeclared secondmate launches as before after a migration warning; a
+  # declared one refuses unless its host matches the declaration. The parent of
+  # a remote launch already ran this gate, so the host-local leg skips it with
+  # the other parent-owned convergence legs.
   if [ "${FM_SKIP_SECONDMATE_INHERIT:-0}" != 1 ]; then
     FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
       "$SCRIPT_DIR/fm-secondmate-memory.sh" gate "$ID" "$HARNESS" "$PROJ_ABS" || exit 1

@@ -35,6 +35,8 @@
 #                    on Pi; none leaves the file absent; off writes the
 #                    inherited supervision-host-off opt-out instead, so the
 #                    mate spawn inherits it).
+#                    --mate also declares the mate's memory posture disabled
+#                    in config/secondmate-memory before seeding it.
 #   tmux server      private, through the lab home's bin/fm-lab-home.sh
 #                    tmux-dir, with no user tmux config (its plugins never run
 #                    in a lab), started from an empty environment so no inherited
@@ -474,6 +476,8 @@ PY
 
 spawn_mate() {
   local charter='Provide an idle live-validation lab second mate. When explicitly steered for a synthetic test, report only honest local lab outcomes; do not claim external PR activity, merge, or retire yourself.'
+  mkdir -p "$LAB/config" || return 1
+  printf '%s posture=disabled bank=none harnesses=none placement=local\n' "$MATE_ID" >>"$LAB/config/secondmate-memory" || return 1
   (cd "$LAB" && lab_run FM_HOME="$LAB" FM_SECONDMATE_CHARTER="$charter" \
     FM_SECONDMATE_SCOPE='second-mate live validation synthetic status relay' \
     "$LAB/bin/fm-home-seed.sh" "$MATE_ID" "$ROOT/mate" --no-projects) || return 1

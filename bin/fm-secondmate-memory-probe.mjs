@@ -4,7 +4,7 @@
 // the declaration schema pointer, and every subcommand; this file only answers
 // two questions on the host where a secondmate runs, and never prints a token,
 // a prompt, a recalled memory, or any other config value beyond bank ids,
-// paths, URLs, and booleans:
+// paths, URLs, MCP server and plugin names, and booleans:
 //
 //   config <home> <posture> <bank|none> <harnesses|none> [--offline]
 //     Does the native Hindsight coding-agent runtime, the Claude and Codex hook
@@ -13,8 +13,16 @@
 //     runtime's documented layering (defaults < HINDSIGHT_* environment < file
 //     top level < harnesses.<name> < paths.<prefix> < banks.<bank>), its
 //     opt-in rule, its mapPathToBank and worktree lookup, and its Cloud
-//     no-token off-switch. Anything this file cannot resolve exactly fails
-//     instead of passing.
+//     no-token off-switch. For recall-only and disabled it also requires that
+//     no Hindsight MCP server or plugin the harness would load for <home>
+//     stays available: Claude's <config dir>/.claude.json (top level and the
+//     projects entries for <home> and its ancestors), the account and <home>
+//     settings files, and <home>/.mcp.json, unless a permissions.deny rule
+//     denies the whole server; Codex's $CODEX_HOME/config.toml and
+//     <home>/.codex/config.toml, unless the server is set enabled = false. A
+//     server counts as Hindsight when its name or definition mentions
+//     hindsight. Anything this file cannot resolve exactly fails instead of
+//     passing.
 //   events <diag-file> <posture> <bank|none> [--since <epoch>]
 //     Do the runtime's own structured diagnostic events for this secondmate
 //     prove the posture: injection and successful retains for
@@ -33,15 +41,17 @@ const DEFAULT_DAEMON_PORT = 9077;
 const DEFAULT_BANK_NAME = "coding";
 const DEFAULT_TEMPLATE = "coding-agent::{gitProject}";
 const RUNTIME_PACKAGE = "@vectorize-io/hindsight-coding-agents";
+const claudeDir = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
+const codexDir = () => process.env.CODEX_HOME || join(homedir(), ".codex");
 const HARNESSES = {
   claude: {
     vendor: "claude-code",
-    settings: () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "settings.json"),
+    settings: () => join(claudeDir(), "settings.json"),
     files: { SessionStart: "claude-sessionstart-hook.js", UserPromptSubmit: "claude-hook.js", Stop: "claude-stop-hook.js" },
   },
   codex: {
     vendor: "codex",
-    settings: () => join(process.env.CODEX_HOME || join(homedir(), ".codex"), "hooks.json"),
+    settings: () => join(codexDir(), "hooks.json"),
     files: { SessionStart: "codex-sessionstart-hook.js", UserPromptSubmit: "codex-hook.js", Stop: "codex-stop-hook.js" },
   },
 };
@@ -239,6 +249,118 @@ function runtimeState(harnesses) {
   return { dir, version: String(pkg.value?.version ?? "unknown") };
 }
 
+const HINDSIGHT = /hindsight/i;
+// Claude: servers from the state file and .mcp.json, minus whole-server deny
+// rules from any settings scope; plugins as the settings scopes layer them.
+function claudeMcp(home, found, errors) {
+  const json = (path) => {
+    const r = readJson(path);
+    if (r.error && r.error !== "absent") errors.push(path);
+    return r.value && typeof r.value === "object" ? r.value : {};
+  };
+  const servers = [];
+  const add = (map, source) => {
+    if (!map || typeof map !== "object") return;
+    for (const [name, spec] of Object.entries(map)) if (HINDSIGHT.test(name) || HINDSIGHT.test(JSON.stringify(spec ?? null))) servers.push({ name, source });
+  };
+  const statePath = process.env.CLAUDE_CONFIG_DIR ? join(process.env.CLAUDE_CONFIG_DIR, ".claude.json") : join(homedir(), ".claude.json");
+  const state = json(statePath);
+  add(state.mcpServers, statePath);
+  for (const [dir, project] of Object.entries(state.projects ?? {})) if (isWithin(normalize(home), configuredDir(dir))) add(project?.mcpServers, statePath);
+  const deny = new Set();
+  const plugins = new Map();
+  for (const path of [join(claudeDir(), "settings.json"), join(home, ".claude", "settings.json"), join(home, ".claude", "settings.local.json")]) {
+    const settings = json(path);
+    add(settings.mcpServers, path);
+    for (const [plugin, on] of Object.entries(settings.enabledPlugins ?? {})) plugins.set(plugin, { on, source: path });
+    for (const rule of Array.isArray(settings.permissions?.deny) ? settings.permissions.deny : []) deny.add(rule);
+  }
+  add(json(join(home, ".mcp.json")).mcpServers, join(home, ".mcp.json"));
+  const fix = "deny mcp__<server> in " + join(home, ".claude", "settings.local.json") + " or remove it";
+  for (const s of servers) if (!deny.has("mcp__" + s.name) && !deny.has("mcp__" + s.name + "__*")) found.push({ ...s, kind: "MCP server", fix });
+  for (const [plugin, p] of plugins) {
+    if (p.on && HINDSIGHT.test(plugin)) found.push({ name: plugin, source: p.source, kind: "plugin", fix: "set it false under enabledPlugins in " + join(home, ".claude", "settings.local.json") });
+  }
+}
+function tomlKey(text) {
+  const keys = [];
+  const re = /\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*(\.|$)/y;
+  while (re.lastIndex < text.length) {
+    const m = re.exec(text);
+    if (!m) return undefined;
+    keys.push(m[1] ?? m[2] ?? m[3]);
+    if (m[4] === "") break;
+  }
+  return keys.length ? keys : undefined;
+}
+// Codex: [mcp_servers.<name>] tables and their sub-tables. Any other form of
+// mcp_servers is not read, so the file counts as unparseable.
+function codexServers(text) {
+  const servers = new Map();
+  let current;
+  let root = true;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const header = /^\[\[?([^\]]*)\]\]?\s*(#.*)?$/.exec(line);
+    if (header) {
+      const keys = tomlKey(header[1]);
+      if (!keys) return undefined;
+      root = false;
+      current = undefined;
+      if (keys[0] !== "mcp_servers") continue;
+      if (keys.length < 2 || line.startsWith("[[")) return undefined;
+      const entry = servers.get(keys[1]) ?? { hindsight: HINDSIGHT.test(keys[1]) };
+      servers.set(keys[1], entry);
+      current = { entry, main: keys.length === 2 };
+    } else if (current) {
+      if (HINDSIGHT.test(line)) current.entry.hindsight = true;
+      const enabled = /^enabled\s*=\s*(true|false)\s*(#.*)?$/.exec(line);
+      if (enabled && current.main) current.entry.enabled = enabled[1] === "true";
+    } else if (root && /^["']?mcp_servers["']?\s*[.=]/.test(line)) return undefined;
+  }
+  return servers;
+}
+function codexMcp(home, found, errors) {
+  const servers = new Map();
+  for (const path of [join(codexDir(), "config.toml"), join(home, ".codex", "config.toml")]) {
+    let text;
+    try {
+      text = readFileSync(path, "utf8");
+    } catch (e) {
+      if (e?.code !== "ENOENT") errors.push(path);
+      continue;
+    }
+    const parsed = codexServers(text);
+    if (!parsed) {
+      errors.push(path);
+      continue;
+    }
+    for (const [name, s] of parsed) {
+      const entry = servers.get(name) ?? { hindsight: false, enabled: true };
+      entry.hindsight ||= s.hindsight;
+      if (s.enabled !== undefined) entry.enabled = s.enabled;
+      entry.source = path;
+      servers.set(name, entry);
+    }
+  }
+  const fix = "set enabled = false for it in " + join(home, ".codex", "config.toml") + " or remove it";
+  for (const [name, s] of servers) if (s.hindsight && s.enabled) found.push({ name, source: s.source, kind: "MCP server", fix });
+}
+// A recall-only or disabled secondmate must not reach a Hindsight write tool
+// outside the runtime hooks.
+function checkMcp(harnesses, home, posture) {
+  for (const h of harnesses) {
+    const found = [];
+    const errors = [];
+    if (h === "claude") claudeMcp(home, found, errors);
+    else codexMcp(home, found, errors);
+    for (const path of errors) fail("mcp " + h, path + " is unreadable or not a form this check reads; a " + posture + " secondmate needs it readable to prove no Hindsight write tool");
+    for (const s of found) fail("mcp " + h, "Hindsight " + s.kind + " " + s.name + " from " + s.source + " stays available to a " + posture + " secondmate; " + s.fix);
+    if (!errors.length && !found.length) ok("mcp " + h, "no Hindsight MCP server or plugin for " + home);
+  }
+}
+
 async function connectivity(url, token) {
   const target = String(url).replace(/\/+$/, "") + "/v1/version";
   try {
@@ -270,6 +392,7 @@ async function checkConfig(args) {
   }
 
   if (posture === "disabled") {
+    checkMcp(Object.keys(HARNESSES), home, posture);
     const runtime = runtimeState([]);
     if (runtime.error) {
       ok("inert", runtime.error + "; no memory hook can run");
@@ -327,6 +450,7 @@ async function checkConfig(args) {
     else ok("token " + h, eff.cfg.serverMode === "daemon" ? "local daemon, no token needed" : "apiToken configured");
     urls.set(eff.cfg.apiUrl, eff.cfg.apiToken);
   }
+  if (posture === "recall-only") checkMcp(declared, home, posture);
   if (!offline) for (const [url, token] of urls) await connectivity(url, token);
   finish();
 }
