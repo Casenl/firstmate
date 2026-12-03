@@ -1773,7 +1773,7 @@ test_open_ended_contract_requires_budget_and_expiry_outcome() {
       expect_code 1 "$status" "$kind brief (${case_def%%|*}) must be refused"
       assert_absent "$home/data/$id/brief.md" "$kind brief (${case_def%%|*}) was written despite the refusal"
     done
-    for case_def in "forever" "0m" "05m" "45" "169h" "99999m" "until:2000-01-01T00:00Z" "until:soon"; do
+    for case_def in "forever" "0m" "05m" "45" "until:2000-01-01T00:00Z" "until:soon"; do
       n=$((n + 1))
       id="brief-open-ended-bad-budget-$kind-$n"
       status=0; out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" "${base[@]}" --open-ended --time-budget "$case_def" --expiry-outcome "$outcome_ok" 2>&1) || status=$?
@@ -1781,7 +1781,7 @@ test_open_ended_contract_requires_budget_and_expiry_outcome() {
       assert_contains "$out" "operation budget" "$kind refusal for '$case_def' did not name the operation budget"
       assert_absent "$home/data/$id/brief.md" "$kind brief with budget '$case_def' was written"
     done
-    for case_def in "" "   " "none" "{TBD}" "restore it
+    for case_def in "" "   " "{TBD}" "restore it
 and report"; do
       n=$((n + 1))
       id="brief-open-ended-bad-outcome-$kind-$n"
@@ -1789,6 +1789,14 @@ and report"; do
       expect_code 1 "$status" "$kind brief with expiry outcome '$case_def' must be refused"
       assert_contains "$out" "expiry outcome" "$kind refusal for outcome '$case_def' did not name the expiry outcome"
       assert_absent "$home/data/$id/brief.md" "$kind brief with expiry outcome '$case_def' was written"
+    done
+    for case_def in "169h|$outcome_ok" "99999m|$outcome_ok" "45m|revert to v41"; do
+      n=$((n + 1))
+      id="brief-open-ended-long-or-short-$kind-$n"
+      FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" "${base[@]}" --open-ended --time-budget "${case_def%%|*}" --expiry-outcome "${case_def#*|}" >/dev/null 2>&1 \
+        || fail "$kind brief with budget '${case_def%%|*}' and outcome '${case_def#*|}' must be accepted"
+      assert_line "Operation budget: ${case_def%%|*}" "$home/data/$id/brief.md" "$kind brief did not record budget '${case_def%%|*}'"
+      assert_line "Operation expiry outcome: ${case_def#*|}" "$home/data/$id/brief.md" "$kind brief did not record outcome '${case_def#*|}'"
     done
   done
   pass "fm-brief.sh: --open-ended refuses a missing or unusable budget or expiry outcome, and either value alone"

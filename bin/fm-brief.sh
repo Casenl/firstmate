@@ -35,7 +35,7 @@
 #   --open-ended declares that the task includes a remote operation, deployment,
 #   migration, long-running verification, or other action that can wait, poll, or
 #   run without a natural end, and then REQUIRES both --time-budget <budget>
-#   (<N>m, <N>h up to 7 days, or until:<YYYY-MM-DDTHH:MM>Z in UTC) and
+#   (<N>m or <N>h with N at least 1, or until:<YYYY-MM-DDTHH:MM>Z in UTC) and
 #   --expiry-outcome <one line naming the verified state to preserve or restore
 #   and the rollback pointer>. Without them the scaffold refuses, and either value
 #   without --open-ended is refused too. Every ship and scout brief records the

@@ -829,17 +829,19 @@ test_external_review_done_with_backup_needs_the_copy() {
 # without both a usable budget and an expiry outcome.
 test_operation_budget_and_outcome_validation() {
   local b o
-  for b in 1m 45m 2h 168h 10080m until:2099-01-01T00:00Z until:2099-01-01T00:00:30Z; do
+  for b in 1m 45m 2h 168h 10080m 169h 10081m 99999m 9999999m until:2099-01-01T00:00Z until:2099-01-01T00:00:30Z; do
     fm_op_budget_valid "$b" t 2>/dev/null || fail "budget '$b' should be usable"
   done
-  for b in '' forever 0m 0h 05m 45 45s 1d -5m 1.5h 169h 10081m 9999999m until: until:soon until:2099-13-01T00:00Z until:2099-01-01 until:2000-01-01T00:00Z; do
+  for b in '' forever 0m 0h 05m 45 45s 1d -5m 1.5h until: until:soon until:2099-13-01T00:00Z until:2099-01-01 until:2000-01-01T00:00Z; do
     fm_op_budget_valid "$b" t 2>/dev/null && fail "budget '$b' should be refused"
   done
   fm_op_budget_valid until:2000-01-01T00:00Z t 0 2>/dev/null || fail "a spent deadline must pass the shape-only check a relaunch uses"
   fm_op_budget_valid until:soon t 0 2>/dev/null && fail "a malformed deadline must fail even the shape-only check"
   o='restore the previous release symlink; rollback pointer releases/41'
-  fm_op_expiry_outcome_valid "$o" t 2>/dev/null || fail "outcome '$o' should be usable"
-  for o in '' '   ' none tbd 'n/a' '{outcome}' 'restore {state} and report' $'restore it\nand report'; do
+  for o in "$o" 'revert to v41'; do
+    fm_op_expiry_outcome_valid "$o" t 2>/dev/null || fail "outcome '$o' should be usable"
+  done
+  for o in '' '   ' '{outcome}' 'restore {state} and report' $'restore it\nand report'; do
     fm_op_expiry_outcome_valid "$o" t 2>/dev/null && fail "outcome '$o' should be refused"
   done
   fm_op_contract_valid 45m 'restore the previous release symlink' t 2>/dev/null || fail "a complete contract should be valid"

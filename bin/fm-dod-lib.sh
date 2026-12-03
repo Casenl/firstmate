@@ -151,7 +151,7 @@
 # "Operation budget: <Nm|Nh|until:YYYY-MM-DDTHH:MMZ>", and "Operation expiry
 # outcome: <one line>"; a brief scaffolded without --open-ended records
 # "Operation contract: bounded" and authorizes no such operation. The budget is a
-# duration of 1 minute to 7 days counted from the start of each operation, or a
+# whole number of minutes or hours, at least 1, counted from the start of each operation, or a
 # fixed UTC deadline. The expiry outcome names the verified state to preserve or
 # restore and the rollback pointer; the safe expiry behavior itself (stop only the
 # bounded work, no automatic retry, exact partial evidence) is fixed text in the
@@ -328,16 +328,13 @@ fm_brief_base_branches() {  # <brief>
   ' "$1"
 }
 
-FM_OP_BUDGET_MAX_MINUTES=10080
-FM_OP_EXPIRY_OUTCOME_MIN_CHARS=12
-
 # Return 0 when <budget> is a usable operation time budget: a whole number of
-# minutes or hours (1 minute to 7 days) or until:<YYYY-MM-DDTHH:MMZ> in UTC.
+# minutes or hours (at least 1) or until:<YYYY-MM-DDTHH:MMZ> in UTC.
 # A fixed deadline must still lie ahead when <check-elapsed> is 1, the default;
 # a relaunch passes 0 so an already-spent deadline never blocks recovering a
 # worker that holds unlanded work.
 fm_op_budget_valid() {  # <budget> <caller> [<check-elapsed 1|0>]
-  local budget=$1 caller=$2 check=${3:-1} amount minutes deadline
+  local budget=$1 caller=$2 check=${3:-1} amount deadline
   case "$budget" in
     until:*)
       deadline=$(fm_utc_iso_to_epoch "${budget#until:}") || {
@@ -359,17 +356,6 @@ fm_op_budget_valid() {  # <budget> <caller> [<check-elapsed 1|0>]
       return 1
       ;;
   esac
-  if [ "${#amount}" -gt 5 ]; then
-    minutes=$((FM_OP_BUDGET_MAX_MINUTES + 1))
-  elif [ "${budget: -1}" = h ]; then
-    minutes=$((amount * 60))
-  else
-    minutes=$amount
-  fi
-  if [ "$minutes" -gt "$FM_OP_BUDGET_MAX_MINUTES" ]; then
-    echo "error: $caller: operation budget '$budget' exceeds 7 days; split the operation into bounded phases or state a nearer deadline" >&2
-    return 1
-  fi
   return 0
 }
 
@@ -393,10 +379,6 @@ fm_op_expiry_outcome_valid() {  # <outcome> <caller>
       return 1
       ;;
   esac
-  if [ "${#trimmed}" -lt "$FM_OP_EXPIRY_OUTCOME_MIN_CHARS" ]; then
-    echo "error: $caller: the expiry outcome '$outcome' is too short to name a verified state and rollback pointer" >&2
-    return 1
-  fi
   return 0
 }
 
