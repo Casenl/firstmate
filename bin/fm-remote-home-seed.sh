@@ -122,6 +122,9 @@ if [ -e "$REG" ] || [ -L "$REG" ]; then
       || die "secondmate $ID is already registered to a different local or remote home"
   fi
 fi
+# A home that keeps memory declarations requires one for every new
+# secondmate before anything is transferred (bin/fm-secondmate-memory.sh).
+FM_HOME="$FM_HOME" FM_DATA_OVERRIDE="$DATA" "$SCRIPT_DIR/fm-secondmate-memory.sh" seed-check "$ID" remote || exit 1
 
 mkdir -p "$DATA"
 BRIEF="$DATA/$ID/brief.md"

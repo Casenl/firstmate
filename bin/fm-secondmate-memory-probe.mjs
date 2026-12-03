@@ -1,0 +1,396 @@
+#!/usr/bin/env node
+// fm-secondmate-memory-probe.mjs - host-side evaluator behind
+// bin/fm-secondmate-memory.sh. That script's header owns the operator contract,
+// the declaration schema pointer, and every subcommand; this file only answers
+// two questions on the host where a secondmate runs, and never prints a token,
+// a prompt, a recalled memory, or any other config value beyond bank ids,
+// paths, URLs, and booleans:
+//
+//   config <home> <posture> <bank|none> <harnesses|none> [--offline]
+//     Does the native Hindsight coding-agent runtime, the Claude and Codex hook
+//     registrations, and the runtime's effective configuration for <home>
+//     match the declared posture? The effective configuration mirrors the
+//     runtime's documented layering (defaults < HINDSIGHT_* environment < file
+//     top level < harnesses.<name> < paths.<prefix> < banks.<bank>), its
+//     opt-in rule, its mapPathToBank and worktree lookup, and its Cloud
+//     no-token off-switch. Anything this file cannot resolve exactly fails
+//     instead of passing.
+//   events <diag-file> <posture> <bank|none> [--since <epoch>]
+//     Do the runtime's own structured diagnostic events for this secondmate
+//     prove the posture: injection and successful retains for
+//     recall-and-retain, injection and no retain for recall-only, and no
+//     memory activity at all for disabled? Only event counts are printed.
+//
+// Output is "ok <check>: <detail>" and "fail <check>: <detail>" lines, then
+// "verdict pass" or "verdict fail". Exit 0 on pass, 1 on fail, 2 on usage.
+import { readFileSync, existsSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve, sep, dirname, basename } from "node:path";
+import { execFileSync } from "node:child_process";
+
+const CLOUD_URL = "https://api.hindsight.vectorize.io";
+const DEFAULT_DAEMON_PORT = 9077;
+const DEFAULT_BANK_NAME = "coding";
+const DEFAULT_TEMPLATE = "coding-agent::{gitProject}";
+const RUNTIME_PACKAGE = "@vectorize-io/hindsight-coding-agents";
+const HARNESSES = {
+  claude: {
+    vendor: "claude-code",
+    settings: () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "settings.json"),
+    files: { SessionStart: "claude-sessionstart-hook.js", UserPromptSubmit: "claude-hook.js", Stop: "claude-stop-hook.js" },
+  },
+  codex: {
+    vendor: "codex",
+    settings: () => join(process.env.CODEX_HOME || join(homedir(), ".codex"), "hooks.json"),
+    files: { SessionStart: "codex-sessionstart-hook.js", UserPromptSubmit: "codex-hook.js", Stop: "codex-stop-hook.js" },
+  },
+};
+const ENV_KEYS = {
+  serverMode: "HINDSIGHT_SERVER_MODE",
+  apiUrl: "HINDSIGHT_API_URL",
+  apiToken: "HINDSIGHT_API_TOKEN",
+  apiPort: "HINDSIGHT_API_PORT",
+  bankId: "HINDSIGHT_BANK_ID",
+  dynamicBankId: "HINDSIGHT_DYNAMIC_BANK_ID",
+  bankIdTemplate: "HINDSIGHT_BANK_ID_TEMPLATE",
+  resolveWorktrees: "HINDSIGHT_RESOLVE_WORKTREES",
+  optInOnly: "HINDSIGHT_OPT_IN_ONLY",
+  optInPaths: "HINDSIGHT_OPT_IN_PATHS",
+  disabled: "HINDSIGHT_DISABLED",
+  retainSessions: "HINDSIGHT_RETAIN_SESSIONS",
+  writeTools: "HINDSIGHT_WRITE_TOOLS",
+};
+const ENV_BOOLEANS = new Set(["dynamicBankId", "resolveWorktrees", "optInOnly", "disabled", "retainSessions", "writeTools"]);
+// Fields a paths.<prefix> or banks.<id> section may not change, as in the runtime.
+const OVERRIDE_EXCLUDED = ["bankId", "bankIdTemplate", "mapPathToBank", "dynamicBankId", "resolveWorktrees", "optInOnly", "optInPaths", "harness", "keepToolInputs", "banks", "paths"];
+
+const lines = [];
+let failed = false;
+const ok = (check, detail) => lines.push("ok " + check + ": " + detail);
+const fail = (check, detail) => {
+  failed = true;
+  lines.push("fail " + check + ": " + detail);
+};
+function finish() {
+  lines.push(failed ? "verdict fail" : "verdict pass");
+  process.stdout.write(lines.join("\n") + "\n");
+  process.exit(failed ? 1 : 0);
+}
+function usage(message) {
+  process.stderr.write("error: " + message + "\n");
+  process.exit(2);
+}
+
+function readEnvLayer() {
+  const out = {};
+  for (const [key, name] of Object.entries(ENV_KEYS)) {
+    const value = process.env[name];
+    if (value === undefined || value.trim() === "") continue;
+    if (ENV_BOOLEANS.has(key)) out[key] = ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
+    else if (key === "optInPaths") out[key] = value.split(",").map((v) => v.trim()).filter(Boolean);
+    else if (key === "apiPort") {
+      const n = Number(value);
+      if (Number.isFinite(n)) out[key] = n;
+    } else out[key] = value;
+  }
+  return out;
+}
+function mergeRaw(a, b) {
+  const { harnesses: _drop, ...flat } = b;
+  return { ...a, ...flat, banks: { ...(a.banks ?? {}), ...(b.banks ?? {}) }, paths: { ...(a.paths ?? {}), ...(b.paths ?? {}) } };
+}
+function applyLayer(raw, layer, harness) {
+  let out = mergeRaw(raw, layer);
+  const perHarness = layer.harnesses?.[harness];
+  if (perHarness && typeof perHarness === "object") out = mergeRaw(out, perHarness);
+  return out;
+}
+function resolveFields(raw) {
+  const serverMode = ["cloud", "self-hosted", "daemon"].includes(raw.serverMode) ? raw.serverMode : "cloud";
+  const apiPort = raw.apiPort || DEFAULT_DAEMON_PORT;
+  return {
+    serverMode,
+    apiUrl: serverMode === "daemon" ? "http://127.0.0.1:" + apiPort : raw.apiUrl ?? CLOUD_URL,
+    apiToken: raw.apiToken || undefined,
+    disabled: raw.disabled ?? false,
+    retainSessions: raw.retainSessions ?? true,
+    writeTools: raw.writeTools !== false,
+  };
+}
+function applyPatch(cfg, section) {
+  const patch = { ...section };
+  for (const key of OVERRIDE_EXCLUDED) delete patch[key];
+  delete patch.bank;
+  const full = resolveFields(patch);
+  const out = { ...cfg };
+  for (const key of Object.keys(full)) if (key in patch) out[key] = full[key];
+  return out;
+}
+const normalize = (p) => resolve(p);
+function configuredDir(dir) {
+  const expanded = dir === "~" || dir.startsWith("~/") ? join(homedir(), dir.slice(1)) : dir;
+  return normalize(expanded).replace(new RegExp("\\" + sep + "+$"), "");
+}
+const isWithin = (directory, configured) => directory === configured || directory.startsWith(configured + sep);
+function mapLookup(map, directory) {
+  if (!map || typeof map !== "object") return undefined;
+  const cwd = normalize(directory);
+  let best;
+  for (const [dir, value] of Object.entries(map)) {
+    const p = configuredDir(dir);
+    if (isWithin(cwd, p) && (!best || p.length > best.len)) best = { len: p.length, value };
+  }
+  return best?.value;
+}
+function mainWorktreeRoot(directory) {
+  try {
+    const common = execFileSync("git", ["-C", directory, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    if (!common) return "";
+    return basename(common) === ".git" ? dirname(common) : common;
+  } catch {
+    return "";
+  }
+}
+
+// The runtime's effective view of <home> for one harness.
+function effective(file, home, harnessName) {
+  const vendor = HARNESSES[harnessName].vendor;
+  const raw = applyLayer(applyLayer({}, readEnvLayer(), vendor), file, vendor);
+  let cfg = resolveFields(raw);
+  const directories = [normalize(home)];
+  if (raw.resolveWorktrees ?? true) {
+    const root = mainWorktreeRoot(home);
+    if (root && normalize(root) !== directories[0]) directories.push(normalize(root));
+  }
+  const optInPaths = Array.isArray(raw.optInPaths) ? raw.optInPaths.filter((p) => typeof p === "string" && p.trim() !== "") : [];
+  const mapped = directories.map((d) => mapLookup(raw.mapPathToBank, d)).find((b) => b !== undefined);
+  let bank;
+  let bankSource;
+  if (mapped !== undefined) {
+    bank = mapped;
+    bankSource = "mapPathToBank";
+  } else if (!(raw.dynamicBankId ?? !raw.bankId)) {
+    bank = raw.bankId || DEFAULT_BANK_NAME;
+    bankSource = "bankId";
+  } else {
+    const template = raw.bankIdTemplate || DEFAULT_TEMPLATE;
+    if (/\{[a-zA-Z]+\}/.test(template)) {
+      bank = undefined;
+      bankSource = "bankIdTemplate";
+    } else {
+      bank = template;
+      bankSource = "bankIdTemplate";
+    }
+  }
+  const optedIn =
+    !(raw.optInOnly ?? false) ||
+    directories.some((d) => optInPaths.some((p) => isWithin(d, configuredDir(p)))) ||
+    directories.some((d) => mapLookup(raw.mapPathToBank, d) !== undefined);
+  if (!optedIn) return { optedIn, disabled: true, bank, bankSource, cfg };
+  const byPath = directories.map((d) => mapLookup(raw.paths, d)).find((s) => s !== undefined);
+  if (byPath && typeof byPath === "object") cfg = applyPatch(cfg, byPath);
+  const section = bank === undefined ? undefined : raw.banks?.[bank];
+  if (section && typeof section === "object") {
+    cfg = applyPatch(cfg, section);
+    if (typeof section.bank === "string" && section.bank) {
+      bankSource = "banks." + bank + ".bank";
+      bank = section.bank;
+    }
+  }
+  if (!cfg.disabled && !cfg.apiToken && String(cfg.apiUrl).replace(/\/+$/, "") === CLOUD_URL) cfg = { ...cfg, disabled: true, cloudWithoutToken: true };
+  return { optedIn, disabled: Boolean(cfg.disabled), bank, bankSource, cfg };
+}
+
+function readJson(path) {
+  try {
+    return { value: JSON.parse(readFileSync(path, "utf8")) };
+  } catch (e) {
+    return { error: e?.code === "ENOENT" ? "absent" : "unreadable or not valid JSON" };
+  }
+}
+// Which of SessionStart, UserPromptSubmit, Stop run this harness's runtime hook.
+function registeredHooks(harnessName) {
+  const spec = HARNESSES[harnessName];
+  const path = spec.settings();
+  const parsed = readJson(path);
+  if (parsed.error) return { path, error: parsed.error, events: [] };
+  const hooks = parsed.value?.hooks;
+  const events = [];
+  for (const [event, file] of Object.entries(spec.files)) {
+    const groups = Array.isArray(hooks?.[event]) ? hooks[event] : [];
+    const found = groups.some((g) => Array.isArray(g?.hooks) && g.hooks.some((h) => typeof h?.command === "string" && h.command.includes("/.hindsight/coding-agents/dist/" + file)));
+    if (found) events.push(event);
+  }
+  return { path, events };
+}
+function runtimeState(harnesses) {
+  const dir = join(homedir(), ".hindsight", "coding-agents");
+  const pkg = readJson(join(dir, "package.json"));
+  if (pkg.error) return { dir, error: "no native runtime at " + dir + " (package.json " + pkg.error + ")" };
+  if (pkg.value?.name !== RUNTIME_PACKAGE) return { dir, error: "runtime at " + dir + " is not " + RUNTIME_PACKAGE };
+  for (const h of harnesses) {
+    for (const file of Object.values(HARNESSES[h].files)) {
+      if (!existsSync(join(dir, "dist", file))) return { dir, error: "runtime at " + dir + " lacks dist/" + file };
+    }
+  }
+  return { dir, version: String(pkg.value?.version ?? "unknown") };
+}
+
+async function connectivity(url, token) {
+  const target = String(url).replace(/\/+$/, "") + "/v1/version";
+  try {
+    const res = await fetch(target, { headers: token ? { Authorization: "Bearer " + token } : {}, signal: AbortSignal.timeout(5000) });
+    if (res.ok) ok("connectivity", target + " answered HTTP " + res.status);
+    else fail("connectivity", target + " answered HTTP " + res.status);
+  } catch (e) {
+    fail("connectivity", target + " unreachable (" + (e?.cause?.code || e?.name || "error") + ")");
+  }
+}
+
+async function checkConfig(args) {
+  const [home, posture, bank, harnessList, ...rest] = args;
+  if (!home || !posture || !bank || !harnessList) usage("config needs <home> <posture> <bank|none> <harnesses|none>");
+  const offline = rest.includes("--offline");
+  if (!home.startsWith("/")) usage("home must be an absolute path");
+  const declared = harnessList === "none" ? [] : harnessList.split(",");
+  const configPath = process.env.HINDSIGHT_CONFIG || join(homedir(), ".hindsight", "coding-agent.json");
+  const parsed = readJson(configPath);
+  const configAbsent = parsed.error === "absent";
+  if (parsed.error && !configAbsent) {
+    fail("config", configPath + " is " + parsed.error + "; the runtime would ignore it");
+    finish();
+  }
+  const file = configAbsent ? {} : parsed.value;
+  if (!file || typeof file !== "object" || Array.isArray(file)) {
+    fail("config", configPath + " is not a JSON object");
+    finish();
+  }
+
+  if (posture === "disabled") {
+    const runtime = runtimeState([]);
+    if (runtime.error) {
+      ok("inert", runtime.error + "; no memory hook can run");
+      finish();
+    }
+    for (const h of Object.keys(HARNESSES)) {
+      const hooks = registeredHooks(h);
+      if (hooks.events.length === 0) {
+        ok("inert " + h, "no runtime hook registered in " + hooks.path);
+        continue;
+      }
+      const eff = effective(file, home, h);
+      if (eff.disabled) ok("inert " + h, eff.optedIn ? "runtime configuration disables memory for " + home : home + " is not opted in");
+      else fail("inert " + h, "runtime hooks in " + hooks.path + " would give " + home + " memory (bank " + (eff.bank ?? "unresolved") + "); opt it out or disable it in " + configPath);
+    }
+    finish();
+  }
+
+  const runtime = runtimeState(declared);
+  if (runtime.error) fail("runtime", runtime.error);
+  else ok("runtime", RUNTIME_PACKAGE + " " + runtime.version + " at " + runtime.dir);
+  if (configAbsent) {
+    fail("config", configPath + " is absent");
+    finish();
+  }
+  const urls = new Map();
+  for (const h of declared) {
+    const hooks = registeredHooks(h);
+    const needed = posture === "recall-and-retain" ? ["SessionStart", "UserPromptSubmit", "Stop"] : ["SessionStart", "UserPromptSubmit"];
+    const missing = needed.filter((e) => !hooks.events.includes(e));
+    if (hooks.error) fail("hooks " + h, hooks.path + " is " + hooks.error);
+    else if (missing.length) fail("hooks " + h, hooks.path + " lacks the runtime's " + missing.join(", ") + " hook");
+    else ok("hooks " + h, needed.join(", ") + " registered in " + hooks.path);
+
+    const eff = effective(file, home, h);
+    if (!eff.optedIn) {
+      fail("opt-in " + h, home + " is not opted in (add it to mapPathToBank in " + configPath + ")");
+      continue;
+    }
+    if (eff.disabled) {
+      fail("enabled " + h, eff.cfg.cloudWithoutToken ? "Hindsight Cloud with no apiToken leaves memory off" : "runtime configuration disables memory for " + home);
+      continue;
+    }
+    if (eff.bank === undefined) fail("bank " + h, home + " resolves through a bank-id template, not an exact bank; map it with mapPathToBank");
+    else if (eff.bank !== bank) fail("bank " + h, home + " resolves to bank " + eff.bank + " (via " + eff.bankSource + "), declared " + bank);
+    else ok("bank " + h, bank + " via " + eff.bankSource);
+    if (posture === "recall-only") {
+      if (eff.cfg.retainSessions) fail("retain " + h, "retainSessions is true for " + home + "; a recall-only secondmate needs retainSessions:false");
+      else ok("retain " + h, "retainSessions:false");
+      if (eff.cfg.writeTools) fail("write-tools " + h, "writeTools is not false for " + home + "; a recall-only secondmate must not get write tools");
+      else ok("write-tools " + h, "writeTools:false");
+    } else if (!eff.cfg.retainSessions) fail("retain " + h, "retainSessions is false for " + home + "; recall-and-retain needs it on");
+    else ok("retain " + h, "retainSessions:true");
+    if (eff.cfg.serverMode !== "daemon" && !eff.cfg.apiToken) fail("token " + h, "no apiToken configured for " + eff.cfg.apiUrl);
+    else ok("token " + h, eff.cfg.serverMode === "daemon" ? "local daemon, no token needed" : "apiToken configured");
+    urls.set(eff.cfg.apiUrl, eff.cfg.apiToken);
+  }
+  if (!offline) for (const [url, token] of urls) await connectivity(url, token);
+  finish();
+}
+
+const INJECTION = new Set(["inject_recall", "inject_pages", "reflect_ok"]);
+function checkEvents(args) {
+  const [path, posture, bank, ...rest] = args;
+  if (!path || !posture || !bank) usage("events needs <diag-file> <posture> <bank|none>");
+  let since = 0;
+  const i = rest.indexOf("--since");
+  if (i >= 0) {
+    since = Number(rest[i + 1]);
+    if (!Number.isInteger(since) || since < 0) usage("--since needs epoch seconds");
+  }
+  let text = "";
+  try {
+    if (statSync(path).isFile()) text = readFileSync(path, "utf8");
+  } catch (e) {
+    if (e?.code !== "ENOENT") {
+      fail("events", path + " is unreadable");
+      finish();
+    }
+  }
+  const counts = { sessions: 0, ownBank: 0, otherBank: 0, injection: 0, retainOk: 0, retainDisabled: 0, failures: 0, total: 0 };
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let d;
+    try {
+      d = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (since && !(Date.parse(d.ts) >= since * 1000)) continue;
+    counts.total++;
+    const event = String(d.event ?? "");
+    if (event === "session_start") {
+      counts.sessions++;
+      if (d.bank === bank) counts.ownBank++;
+      else counts.otherBank++;
+    } else if (typeof d.bank === "string" && d.bank !== bank) counts.otherBank++;
+    if (INJECTION.has(event)) counts.injection++;
+    if (event === "retain_ok") counts.retainOk++;
+    if (event === "retain_disabled") counts.retainDisabled++;
+    if (event.endsWith("_failed")) counts.failures++;
+  }
+  ok(
+    "events",
+    "total=" + counts.total + " session_start=" + counts.sessions + " declared_bank=" + counts.ownBank + " other_bank=" + counts.otherBank +
+      " injection=" + counts.injection + " retain_ok=" + counts.retainOk + " retain_disabled=" + counts.retainDisabled + " failures=" + counts.failures,
+  );
+  if (posture === "disabled") {
+    if (counts.total) fail("inert", counts.total + " memory events recorded for a disabled secondmate");
+    else ok("inert", "no memory events recorded");
+    finish();
+  }
+  if (counts.otherBank) fail("bank", counts.otherBank + " events name a bank other than " + bank);
+  if (!counts.ownBank) fail("session", "no session started on bank " + bank + " yet; start or relaunch the secondmate and give it one prompt");
+  if (!counts.injection) fail("injection", "no recall injection recorded yet");
+  if (posture === "recall-and-retain" && !counts.retainOk) fail("retain", "no successful retain recorded yet; finish one turn so the Stop hook runs");
+  if (posture === "recall-only" && counts.retainOk) fail("retain", counts.retainOk + " retains recorded for a recall-only secondmate");
+  finish();
+}
+
+const [mode, ...args] = process.argv.slice(2);
+if (mode === "config") await checkConfig(args);
+else if (mode === "events") checkEvents(args);
+else usage("usage: fm-secondmate-memory-probe.mjs {config|events} ...");
