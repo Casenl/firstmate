@@ -31,8 +31,10 @@ bin/fm-test-run.sh tests/fm-secondmate-memory.test.sh
 The shared suite uses a stand-in 0.9.1 layout and a loopback read-only API. It
 proves schema and dual-owner refusal, explicit repository intake, physical
 worktree-to-bank resolution, prompt cadence, retention and seed controls,
-native versus unproved MCP exposure, credential redaction, the Codex parent
-recall endpoint, and compaction evidence. The legacy suite protects the merged
+refusal of every Hindsight MCP exposure, including the native server, the
+per-worker Claude MCP deny and Codex MCP launch override, credential redaction,
+the Codex parent recall endpoint and its compaction recovery command, and
+compaction evidence. The legacy suite protects the merged
 SecondMate compatibility contract.
 
 ## Installed-runtime opt-in
