@@ -141,7 +141,9 @@ names anything other than a configured Hindsight server. A T3 Code or custom
 raw Codex launch takes no such flag, so a Hindsight server there is still
 refused with the fix to apply in its config.
 
-Every fresh launch and relaunch checks the actual leased worktree. A worktree
+Every fresh launch and relaunch checks the actual leased worktree, verifying
+hooks and MCP exposure only for the harness that worker launches, even when the
+project declares both. A worktree
 missing from an existing shared declaration, or a mapping to another bank, is
 refused before the agent starts. A disabled worker on a harness other than
 Claude or Codex loads no Hindsight runtime and needs no `node` to pass.
