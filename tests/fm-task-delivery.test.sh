@@ -2002,6 +2002,8 @@ EOF
   assert_not_contains "$(cat "$home/data/$id/launch-brief.md")" "Operation contract:" "a pre-contract brief gained a machine contract line"
   assert_contains "$(cat "$home/data/$id/launch-brief.md")" "a brief without that section authorizes none" \
     "a pre-contract launch brief does not withhold budgetless operations"
+  assert_contains "$(cat "$home/data/$id/launch-brief.md")" "this task's own delivery pipeline need no time budget" \
+    "a pre-contract launch brief does not exempt the delivery pipeline from the budget"
 
   # A complete open-ended brief launches on both the Claude and the Codex adapters with one identical contract.
   for kind in ship scout; do

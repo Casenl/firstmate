@@ -191,7 +191,7 @@ EOF
 Never inspect or change any other home's endpoint namespace; this authorization is limited to the exact task paths named by this brief.
 When this task works on Firstmate itself, the repository root `AGENTS.md` (also imported by `CLAUDE.md`) is project content and the supervisor contract for the firstmate managing you: follow this brief instead of that supervisor contract.
 Project instructions still govern the work wherever they do not conflict with this worker identity, including `CONTRIBUTING.md` and `firstmate-coding-guidelines` for Firstmate changes.
-A remote operation, deployment, migration, long-running verification, or other open-ended wait runs only under the time budget and expiry outcome in this brief's `# Operation time budget` section; a brief without that section authorizes none, so stop with needs-decision rather than start one.
+Ordinary local edits, builds, tests, linters, and this task's own delivery pipeline need no time budget. Any other remote operation, deployment, migration, long-running verification, or open-ended wait runs only under the time budget and expiry outcome in this brief's `# Operation time budget` section; a brief without that section authorizes none, so stop with needs-decision rather than start one.
 EOF
   printf "If the \`firstmate-coding-guidelines\` skill name does not resolve in this session, read \`%s/.agents/skills/firstmate-coding-guidelines/SKILL.md\` instead.\n" "$root"
 }

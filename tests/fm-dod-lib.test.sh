@@ -908,6 +908,7 @@ test_worker_role_requires_the_operation_budget_section() {
   role=$(fm_brief_worker_role "$TMP_ROOT/state" some-task "$ROOT")
   assert_contains "$role" "# Operation time budget" "the worker role does not point at the operation time budget section"
   assert_contains "$role" "a brief without that section authorizes none" "the worker role does not stop a budgetless operation on a pre-contract brief"
+  assert_contains "$role" "Ordinary local edits, builds, tests, linters, and this task's own delivery pipeline need no time budget" "the worker role does not exempt ordinary work and the delivery pipeline from the budget"
   pass "fm_brief_worker_role: every launch, including a pre-contract brief, withholds budgetless operations"
 }
 
