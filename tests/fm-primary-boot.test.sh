@@ -76,12 +76,14 @@ rm "$FIXTURE/state/.lock"
 pass 'live primary stands down before endpoint or attempt creation'
 
 mv "$FIXTURE/config/hindsight-memory" "$TMP_ROOT/hindsight-memory"
-if run_boot >"$TMP_ROOT/out" 2>&1; then fail 'undeclared primary memory posture launched'; fi
+printf 'home posture=recall-only bank=bank-x harnesses=claude cadence=prompt retain=none seed=off\n' \
+  >"$FIXTURE/config/hindsight-memory"
+if run_boot >"$TMP_ROOT/out" 2>&1; then fail 'unprovisioned declared memory posture launched'; fi
 assert_contains "$(cat "$TMP_ROOT/out")" 'refused: the home does not satisfy its declared Hindsight memory posture'
 assert_absent "$BOOT_TEST_HERDR_CALLS"
 assert_absent "$FIXTURE/config/monitoring-autostart/attempt"
 mv "$TMP_ROOT/hindsight-memory" "$FIXTURE/config/hindsight-memory"
-pass 'primary recovery refuses an undeclared Hindsight home before endpoint mutation'
+pass 'primary recovery refuses a declared Hindsight posture its host does not run before endpoint mutation'
 
 exec 8>"$FIXTURE/config/monitoring-autostart/activation.lock"
 flock -n 8
@@ -180,12 +182,15 @@ exec "$BOOT_TEST_REAL_STAT" "$@"
 SH
 chmod +x "$TMP_ROOT/bin/claude" "$TMP_ROOT/bin/stat"
 
-run_boot "$FIXTURE///" > "$TMP_ROOT/out"
+rm "$FIXTURE/config/hindsight-memory"
+run_boot "$FIXTURE///" > "$TMP_ROOT/out" 2>"$TMP_ROOT/err"
+assert_contains "$(cat "$TMP_ROOT/err")" 'HINDSIGHT_MEMORY: MIGRATION: home has no config/hindsight-memory declaration' \
+  'legacy primary recovery did not surface the migration diagnostic'
 assert_equals "$(cat "$BOOT_TEST_HERDR_CALLS")" $'status --json\nworkspace create\npane run' \
   'primary recovery used an unexpected Herdr call sequence'
 assert_equals "$(cat "$TMP_ROOT/claude-out")" "$(printf '%s\n' "$FIXTURE" "$FIXTURE" unset)" \
   'the pane launch did not preserve its home and clear the ambient backend'
-pass 'outer launch runs the pane command and starts Claude in the selected home'
+pass 'outer launch of a legacy undeclared home runs the pane command and starts Claude in the selected home'
 assert_contains "$(cat "$TMP_ROOT/out")" "ready: primary=$holder watcher=$successor beat=$BOOT_TEST_BEAT "
 assert_contains "$(cat "$FIXTURE/config/monitoring-autostart/attempt")" \
   "watcher=$successor"$'\n'"first_observed_beat_epoch=$BOOT_TEST_BEAT"

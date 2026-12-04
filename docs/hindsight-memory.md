@@ -15,8 +15,8 @@ exact commands and exit statuses.
 
 Every new repository and secondmate needs a declaration before intake or seed.
 An existing home without the shared file receives a migration diagnostic and
-no implicit write posture; an existing worker continues only when the launch
-gate proves its actual worktree memory-inert. Once the shared file exists, a
+no implicit write posture; its workers and recovery launch as before, with no
+Firstmate-provided recall, proof, or diagnostic scoping. Once the shared file exists, a
 project worker cannot launch or relaunch until its repository has a declaration,
 including an explicit disabled declaration.
 
@@ -74,8 +74,9 @@ For every active subject:
 - keep `writeTools: false`. Retention, when granted, occurs through `Stop`, not
   through an independently callable write tool;
 - expose no Hindsight MCP server or plugin whose retain capability cannot be
-  proved absent. The native Hindsight MCP server is accepted only when the
-  effective runtime has `writeTools: false`; disabled subjects expose none.
+  proved absent. No Hindsight MCP server or plugin is accepted for a verified
+  subject; recall reaches the bank only through the native hooks or the
+  parent recall below.
 
 The verifier follows the runtime's configuration precedence and checks Claude's
 selected configuration directory and Codex's selected `CODEX_HOME`. It reads a
@@ -114,10 +115,26 @@ import endpoints and never exposes a retain-capable MCP path. Because there is
 no trusted `Stop` hook, a Codex worker with `retain=stop` is refused; use
 `recall-only`, `disabled`, or a Claude worker.
 
+The recall query is the task's own brief, not the shared worker-role contract.
+Codex has no trusted compaction event in that pane, so the launch brief also
+carries the exact recovery command: after its context is compacted, the worker
+reruns the same `worker-gate` against its worktree and task brief, which
+re-verifies the declaration and repeats the same read-only recall from the
+declared bank, then prints the refreshed context and proof.
+
+A Claude worker's declared posture also forbids a Hindsight MCP server or plugin
+that the selected Claude account would load at user scope. The gate writes a
+deny for each such server, and `false` for each such plugin, into that worker's
+own gitignored `.claude/settings.local.json`, keeping every existing setting and
+deny rule, then verifies the result on the selected account before launch. It
+never edits user settings or a tracked project settings file; with a tracked
+file the gate keeps its refusal. Codex has no equivalent per-worker deny, so a
+user-scope Codex server is still refused with the fix to apply in its config.
+
 Every fresh launch and relaunch checks the actual leased worktree. A worktree
-missing from an existing shared declaration, a pre-declaration worktree that is
-not provably inert, or a mapping to another bank is refused before the agent
-starts.
+missing from an existing shared declaration, or a mapping to another bank, is
+refused before the agent starts. A disabled worker on a harness other than
+Claude or Codex loads no Hindsight runtime and needs no `node` to pass.
 
 ## Secondmate seed, inheritance, and recovery
 
@@ -135,14 +152,19 @@ no retain or seed event; `disabled` needs no memory event. Any failed lifecycle
 event or event naming another bank fails.
 
 The opted-in Herdr primary recovery launcher also runs the home gate before
-endpoint creation and scopes native diagnostic events to that recovered home.
+endpoint creation and scopes native diagnostic events to that recovered home;
+an undeclared home recovers with the migration diagnostic. A remote secondmate
+is fast-forwarded to the primary's commit before its host probe runs, at launch
+and when an inherited declaration change is re-gated. A local secondmate is
+re-gated from the primary with the same account pin its launch uses.
 Other Firstmate launchers must follow the provisioning skill's `home-check`
 and `home-gate` sequence before starting the interactive harness.
 
 ## Migrate existing homes
 
-Session start reports `HINDSIGHT_MEMORY: MIGRATION` when the current home has no
-declaration. Migration never grants writes. Add explicit `home`, project, and
+Session start, primary recovery, and every worker launch report
+`HINDSIGHT_MEMORY: MIGRATION` when the current home has no declaration, and
+continue as before. Migration never grants writes. Add explicit `home`, project, and
 secondmate lines, configure each host, run the online checks, then relaunch and
 verify the affected agents.
 

@@ -156,6 +156,16 @@ while IFS='|' read -r id home _window meta; do
     [ -z "$remote_out" ] || printf '%s\n' "$remote_out" | sed 's/^/  /'
     if [ "$remote_rc" -eq 0 ] && printf '%s\n' "$remote_out" | grep -Eq '^(pushed|removed): config/hindsight-memory$'; then
       harness=$(fm_meta_get "$meta" harness)
+      if primary_head=$(primary_head_commit "$FM_ROOT"); then
+        sync_rc=0
+        sync_out=$("$SCRIPT_DIR/fm-on.sh" "$id" fm-remote-secondmate-control.sh sync "$id" \
+          "$primary_head" </dev/null 2>&1) || sync_rc=$?
+        [ "$sync_rc" -eq 0 ] ||
+          printf '  hindsight-memory: code sync skipped: %s\n' "$(remote_sync_failure_reason "$sync_rc" "$sync_out")"
+        ! fm_secondmate_remote_sync_changed "$sync_out" || remote_nudge=1
+      else
+        printf '  hindsight-memory: code sync skipped: primary default-branch commit cannot be resolved\n'
+      fi
       memory_rc=0
       memory_out=$(FM_HOME="$FM_HOME" "$SCRIPT_DIR/fm-on.sh" "$id" fm-hindsight-memory.sh home-gate "$harness" "$home" 2>&1) || memory_rc=$?
       if [ "$memory_rc" -ne 0 ]; then
@@ -252,8 +262,8 @@ while IFS='|' read -r id home _window meta; do
   print_item_report "$report"
   if awk -F '\t' '$1 == "hindsight-memory" && ($2 == "pushed" || $2 == "removed") { found = 1 } END { exit !found }' "$report"; then
     harness=$(fm_meta_get "$meta" harness)
-    if memory_out=$(FM_HOME="$home_real" FM_ROOT_OVERRIDE="$home_real" \
-      "$home_real/bin/fm-hindsight-memory.sh" home-gate "$harness" "$home_real" 2>&1); then
+    if memory_out=$(FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
+      "$SCRIPT_DIR/fm-secondmate-memory.sh" gate "$id" "$harness" "$home_real" 2>&1); then
       echo "  hindsight-memory: checked"
     else
       echo "  hindsight-memory: check failed after inheritance"

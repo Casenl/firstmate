@@ -60,8 +60,13 @@ stand_down_or_refuse() {
 stand_down_or_refuse
 
 gate_hindsight_memory() {
-  local out
-  if ! out=$("$FM_HOME/bin/fm-hindsight-memory.sh" home-gate claude "$FM_HOME" 2>&1); then
+  local out rc=0
+  out=$("$FM_HOME/bin/fm-hindsight-memory.sh" home-gate claude "$FM_HOME" 2>&1) || rc=$?
+  if [ "$rc" -eq 3 ]; then
+    [ -z "$out" ] || printf '%s\n' "$out" >&2
+    return 0
+  fi
+  if [ "$rc" -ne 0 ]; then
     [ -z "$out" ] || printf '%s\n' "$out" >&2
     echo "refused: the home does not satisfy its declared Hindsight memory posture" >&2
     return 1

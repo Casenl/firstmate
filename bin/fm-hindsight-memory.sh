@@ -214,7 +214,15 @@ host_probe() {
   if [ "$posture" != disabled ]; then
     case ",$harnesses," in *",$harness,"*) ;; *) probe_fail harness "$subject runs $harness, but its memory declaration covers only $harnesses"; return 1 ;; esac
   else
-    harnesses=$harness
+    case "$harness" in
+      claude | codex) harnesses=$harness ;;
+      *)
+        printf 'ok inert: %s loads no Hindsight runtime hook or MCP server\nverdict pass\n' "$harness"
+        [ "$mark" -eq 1 ] || return 0
+        mark_write "$path"
+        return
+        ;;
+    esac
   fi
   account_config=$CONFIG
   [ "$home_account" -eq 0 ] || account_config="$path/config"
@@ -350,27 +358,25 @@ cmd_worker_gate() {
   local project=$1 worktree=$2 harness=$3 brief=$4 context=$5 proof=$6 rc out
   decl_lookup "project:$project"; rc=$?
   if [ "$rc" -eq 3 ]; then
-    # A home that predates the shared declaration receives a migration path,
-    # never an implicit memory grant: prove the actual worktree is inert before
-    # allowing its existing workflow to continue. Once the shared file exists,
-    # every project is known to its owner and a missing line is a hard refusal.
+    # A home that predates the shared declaration keeps its existing workflow
+    # with a migration diagnostic and no Firstmate-provided recall or proof.
+    # Once the shared file exists, every project is known to its owner and a
+    # missing line is a hard refusal.
     if [ -e "$DECL" ] || [ -L "$DECL" ]; then
       echo "error: worker launch refused: project:$project has no config/hindsight-memory declaration; an unknown worktree may not create or write a bank ($DOC#declare-memory)" >&2
       return 1
     fi
-    out=$(host_probe "$worktree" "project:$project" disabled none none "$harness" none none off --offline 2>&1); rc=$?
-    if [ "$rc" -ne 0 ]; then
-      echo "error: worker launch refused: undeclared project:$project is not provably memory-inert; migrate the home before launch ($DOC#migrate-existing-homes)" >&2
-      printf '%s\n' "$out" | grep '^fail \|^error' >&2 || true
-      return 1
-    fi
     rm -f -- "$context" "$proof"
-    echo "HINDSIGHT_MEMORY: MIGRATION: project:$project has no config/hindsight-memory declaration; launch continues only because the actual worktree was proved memory-inert" >&2
+    echo "HINDSIGHT_MEMORY: MIGRATION: project:$project has no config/hindsight-memory declaration; the worker launches without Firstmate-provided memory until the home is migrated ($DOC#migrate-existing-homes)" >&2
     return 0
   fi
   [ "$rc" -eq 0 ] || return 1
   if [ "$DECL_POSTURE" != disabled ]; then
     case "$harness" in claude|codex) ;; *) echo "error: worker launch refused: active Hindsight provisioning supports Claude and Codex, not $harness" >&2; return 1 ;; esac
+  fi
+  if [ "$harness" = claude ] && command -v node >/dev/null 2>&1 &&
+    ! git -C "$worktree" ls-files --error-unmatch .claude/settings.local.json >/dev/null 2>&1; then
+    node "$PROBE" mcp-deny "$worktree" >&2 || return 1
   fi
   out=$(host_probe "$worktree" "project:$project" "$DECL_POSTURE" "$DECL_BANK" "$DECL_HARNESSES" "$harness" "$DECL_CADENCE" "$DECL_RETAIN" "$DECL_SEED" --offline 2>&1); rc=$?
   if [ "$rc" -ne 0 ]; then
@@ -418,7 +424,7 @@ cmd_secondmate_check() {
   harness=$("$SCRIPT_DIR/fm-harness.sh" secondmate "$id") || return 1
   [ -z "$offline" ] || extra+=(--offline)
   [ "$DECL_PLACEMENT" != remote ] || extra+=(--home-account)
-  on_host "$id" host-probe "$ROUTE_HOME" "secondmate:$id" "$DECL_POSTURE" "$DECL_BANK" "$DECL_HARNESSES" "$harness" "$DECL_CADENCE" "$DECL_RETAIN" "$DECL_SEED" "${extra[@]}"
+  on_host "$id" host-probe "$ROUTE_HOME" "secondmate:$id" "$DECL_POSTURE" "$DECL_BANK" "$DECL_HARNESSES" "$harness" "$DECL_CADENCE" "$DECL_RETAIN" "$DECL_SEED" ${extra[@]+"${extra[@]}"}
 }
 
 cmd_secondmate_verify() {

@@ -14,7 +14,7 @@
 //     runtime's documented layering (defaults < HINDSIGHT_* environment < file
 //     top level < harnesses.<name> < paths.<prefix> < banks.<bank>), its
 //     opt-in rule, its mapPathToBank and worktree lookup, and its Cloud
-//     no-token off-switch. For recall-only and disabled it also requires that
+//     no-token off-switch. For recall-only, disabled, and --strict it requires that
 //     no Hindsight MCP server or plugin the harness would load for <home>
 //     stays available to the declared harnesses (for disabled, the harness the
 //     secondmate runs, passed in place of none): Claude's <config dir>/.claude.json (top level and the
@@ -35,10 +35,14 @@
 //   mcp-names <home> <claude|codex> [--codex-trusted]
 //     Prints "server <name>" or "plugin <name>" for each Hindsight MCP server
 //     or plugin the config check above would refuse, and nothing else.
+//   mcp-deny <worktree>
+//     Writes a deny for each Hindsight MCP server, and false for each plugin,
+//     the selected Claude account would give <worktree> into its own
+//     .claude/settings.local.json, preserving every other setting.
 //
 // Output is "ok <check>: <detail>" and "fail <check>: <detail>" lines, then
 // "verdict pass" or "verdict fail". Exit 0 on pass, 1 on fail, 2 on usage.
-import { chmodSync, readFileSync, existsSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, existsSync, lstatSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep, dirname, basename } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -284,10 +288,7 @@ function claudeMcp(home, found, errors) {
     if (!map || typeof map !== "object") return;
     for (const [name, spec] of Object.entries(map)) {
       if (HINDSIGHT.test(name) || HINDSIGHT.test(JSON.stringify(spec ?? null))) {
-        const args = Array.isArray(spec?.args) ? spec.args.map(String) : [];
-        const native = /(^|[\\/])node(?:\.exe)?$/i.test(String(spec?.command ?? "")) &&
-          args.some((arg) => /[\\/]\.hindsight[\\/]coding-agents[\\/]dist[\\/]mcp-server\.js$/.test(arg));
-        servers.push({ name, source, native });
+        servers.push({ name, source });
       }
     }
   };
@@ -338,13 +339,11 @@ function codexServers(text) {
       current = undefined;
       if (keys[0] !== "mcp_servers") continue;
       if (keys.length < 2 || line.startsWith("[[")) return undefined;
-      const entry = servers.get(keys[1]) ?? { hindsight: HINDSIGHT.test(keys[1]), node: false, nativeArg: false };
+      const entry = servers.get(keys[1]) ?? { hindsight: HINDSIGHT.test(keys[1]) };
       servers.set(keys[1], entry);
       current = { entry, main: keys.length === 2 };
     } else if (current) {
       if (HINDSIGHT.test(line)) current.entry.hindsight = true;
-      if (/^command\s*=\s*["'](?:[^"']*[\\/])?node(?:\.exe)?["']/i.test(line)) current.entry.node = true;
-      if (/^args\s*=/.test(line) && /[\\/]\.hindsight[\\/]coding-agents[\\/]dist[\\/]mcp-server\.js/.test(line)) current.entry.nativeArg = true;
       const enabled = /^enabled\s*=\s*(true|false)\s*(#.*)?$/.exec(line);
       if (enabled && current.main) current.entry.enabled = enabled[1] === "true";
     } else if (root && /^["']?mcp_servers["']?\s*[.=]/.test(line)) return undefined;
@@ -372,10 +371,8 @@ function codexMcp(home, found, errors) {
       continue;
     }
     for (const [name, s] of parsed) {
-      const entry = servers.get(name) ?? { hindsight: false, enabled: true, node: false, nativeArg: false };
+      const entry = servers.get(name) ?? { hindsight: false, enabled: true };
       entry.hindsight ||= s.hindsight;
-      entry.node ||= s.node;
-      entry.nativeArg ||= s.nativeArg;
       if (s.enabled !== undefined) entry.enabled = s.enabled;
       entry.source = path;
       servers.set(name, entry);
@@ -384,24 +381,18 @@ function codexMcp(home, found, errors) {
   const fix = trusted
     ? "set enabled = false for it in " + project + " or remove it"
     : "set enabled = false for it in " + user + ", or trust " + home + " there and set it in " + project;
-  for (const [name, s] of servers) if (s.hindsight && s.enabled) found.push({ name, source: s.source, kind: "MCP server", fix, native: s.node && s.nativeArg });
+  for (const [name, s] of servers) if (s.hindsight && s.enabled) found.push({ name, source: s.source, kind: "MCP server", fix });
 }
 // A recall-only or disabled secondmate must not reach a Hindsight write tool
 // outside the runtime hooks.
-function checkMcp(harnesses, home, posture, allowNativeRead = false) {
+function checkMcp(harnesses, home, posture) {
   for (const h of harnesses) {
     const found = [];
     const errors = [];
     if (h === "claude") claudeMcp(home, found, errors);
     else codexMcp(home, found, errors);
     for (const path of errors) fail("mcp " + h, path + " is unreadable or not a form this check reads; a " + posture + " secondmate needs it readable to prove no Hindsight write tool");
-    for (const s of found) {
-      if (allowNativeRead && s.kind === "MCP server" && s.native) {
-        ok("mcp " + h, "native Hindsight MCP server " + s.name + " is read-only because writeTools:false");
-      } else {
-        fail("mcp " + h, "Hindsight " + s.kind + " " + s.name + " from " + s.source + " has unproved retain exposure for a " + posture + " subject; " + s.fix);
-      }
-    }
+    for (const s of found) fail("mcp " + h, "Hindsight " + s.kind + " " + s.name + " from " + s.source + " has unproved retain exposure for a " + posture + " subject; " + s.fix);
     if (!errors.length && !found.length) ok("mcp " + h, "no Hindsight MCP server or plugin for " + home);
   }
 }
@@ -428,6 +419,41 @@ function listMcp([home, harness]) {
   else codexMcp(home, found, errors);
   if (errors.length) usage(errors.join(", ") + " unreadable or not a form this check reads");
   for (const s of found) process.stdout.write((s.kind === "plugin" ? "plugin " : "server ") + s.name + "\n");
+}
+
+// Denies, in <worktree>/.claude/settings.local.json only, every Hindsight MCP
+// server and plugin the selected Claude account would give that isolated
+// worker, keeping every other key and deny rule in the file.
+function denyMcp([home]) {
+  if (!home || !home.startsWith("/")) usage("mcp-deny needs <absolute-worktree>");
+  const found = [];
+  const errors = [];
+  claudeMcp(home, found, errors);
+  if (errors.length) usage(errors.join(", ") + " unreadable or not a form this check reads");
+  if (!found.length) return;
+  const file = join(home, ".claude", "settings.local.json");
+  let data = {};
+  try {
+    if (lstatSync(file).isSymbolicLink()) usage(file + " is a symlink; refusing to write a Hindsight MCP deny through it");
+    data = JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    if (e?.code !== "ENOENT") usage(file + " is unreadable or not valid JSON");
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) usage(file + " is not a JSON object");
+  const permissions = data.permissions && typeof data.permissions === "object" && !Array.isArray(data.permissions) ? data.permissions : {};
+  const deny = Array.isArray(permissions.deny) ? permissions.deny : [];
+  const plugins = data.enabledPlugins && typeof data.enabledPlugins === "object" && !Array.isArray(data.enabledPlugins) ? data.enabledPlugins : {};
+  for (const s of found) {
+    if (s.kind === "plugin") plugins[s.name] = false;
+    else if (!deny.includes("mcp__" + s.name)) deny.push("mcp__" + s.name);
+  }
+  permissions.deny = deny;
+  data.permissions = permissions;
+  if (Object.keys(plugins).length) data.enabledPlugins = plugins;
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = file + ".tmp." + process.pid;
+  writeFileSync(tmp, JSON.stringify(data) + "\n");
+  renameSync(tmp, file);
 }
 
 async function checkConfig(args) {
@@ -562,7 +588,7 @@ async function checkConfig(args) {
     else ok("token " + h, eff.cfg.serverMode === "daemon" ? "local daemon, no token needed" : "apiToken configured");
     urls.set(eff.cfg.apiUrl, eff.cfg.apiToken);
   }
-  if (strict) checkMcp(declared, home, posture, true);
+  if (strict) checkMcp(declared, home, posture);
   else if (posture === "recall-only") checkMcp(declared, home, posture);
   if (!offline) for (const [url, token] of urls) await connectivity(url, token);
   finish();
@@ -702,5 +728,6 @@ const [mode, ...args] = process.argv.slice(2);
 if (mode === "config") await checkConfig(args);
 else if (mode === "events") checkEvents(args);
 else if (mode === "mcp-names") listMcp(args);
+else if (mode === "mcp-deny") denyMcp(args);
 else if (mode === "recall") await parentRecall(args);
-else usage("usage: fm-secondmate-memory-probe.mjs {config|events|mcp-names|recall} ...");
+else usage("usage: fm-secondmate-memory-probe.mjs {config|events|mcp-names|mcp-deny|recall} ...");

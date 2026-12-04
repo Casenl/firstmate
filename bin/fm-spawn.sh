@@ -1535,21 +1535,6 @@ spawn_remote_secondmate() {
     [ "$rc" -ne 255 ] || return 255
     return 1
   fi
-  # Declared Hindsight memory posture, checked on the host before anything is
-  # transferred. The shared declaration refuses an undeclared route; only the
-  # legacy compatibility contract keeps its original migration-warning path.
-  rc=0
-  FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
-    "$SCRIPT_DIR/fm-secondmate-memory.sh" gate "$id" "$harness" || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    fm_lock_release "$registry_lock" || true
-    fm_lock_release "$SPAWN_TASK_LOCK" || true
-    if [ "$rc" -eq 255 ]; then
-      echo "error: remote secondmate $id memory posture could not be confirmed; preserved route $host:$home" >&2
-      return 255
-    fi
-    return 1
-  fi
   # Pre-launch sync, the remote twin of the local-HEAD sync below: this home
   # follows THIS primary's default-branch commit, not the Firstmate copy on that
   # host, so the commit is resolved here and handed over for the host to import
@@ -1564,6 +1549,22 @@ spawn_remote_secondmate() {
     fi
   else
     echo "warning: remote secondmate $id sync skipped before launch: primary default-branch commit cannot be resolved" >&2
+  fi
+  # Declared Hindsight memory posture, checked on the host after its code is
+  # fast-forwarded and before any home material is transferred. The shared
+  # declaration refuses an undeclared route; only the legacy compatibility
+  # contract keeps its original migration-warning path.
+  rc=0
+  FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
+    "$SCRIPT_DIR/fm-secondmate-memory.sh" gate "$id" "$harness" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    fm_lock_release "$registry_lock" || true
+    fm_lock_release "$SPAWN_TASK_LOCK" || true
+    if [ "$rc" -eq 255 ]; then
+      echo "error: remote secondmate $id memory posture could not be confirmed; preserved route $host:$home" >&2
+      return 255
+    fi
+    return 1
   fi
   remote_lock=$(fm_remote_inherit_transaction_lock_path "$STATE" "$id")
   if ! fm_lock_acquire_wait "$remote_lock"; then
@@ -6403,11 +6404,15 @@ if [ "$KIND" != secondmate ]; then
   fi
   if ! "${HINDSIGHT_GATE_ENV[@]}" FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
     "$SCRIPT_DIR/fm-hindsight-memory.sh" worker-gate "$(basename "$PROJ_ABS")" "$WT" "$HARNESS" \
-    "$BRIEF" "$HINDSIGHT_CONTEXT" "$HINDSIGHT_PROOF"; then
+    "$SOURCE_BRIEF" "$HINDSIGHT_CONTEXT" "$HINDSIGHT_PROOF"; then
     rm -f -- "$HINDSIGHT_CONTEXT" "$HINDSIGHT_PROOF"
     exit 1
   fi
-  if [ -s "$HINDSIGHT_CONTEXT" ]; then
+  HINDSIGHT_RECOVERY=
+  if [ -f "$HINDSIGHT_PROOF" ] && grep -qx 'mechanism=parent-recall' "$HINDSIGHT_PROOF"; then
+    HINDSIGHT_RECOVERY="FM_HOME=$(shell_quote "$FM_HOME") FM_CONFIG_OVERRIDE=$(shell_quote "$CONFIG") FM_DATA_OVERRIDE=$(shell_quote "$DATA") $(shell_quote "$SCRIPT_DIR/fm-hindsight-memory.sh") worker-gate $(shell_quote "$(basename "$PROJ_ABS")") $(shell_quote "$WT") codex $(shell_quote "$SOURCE_BRIEF") $(shell_quote "$HINDSIGHT_CONTEXT") $(shell_quote "$HINDSIGHT_PROOF") && cat $(shell_quote "$HINDSIGHT_CONTEXT")"
+  fi
+  if [ -s "$HINDSIGHT_CONTEXT" ] || [ -n "$HINDSIGHT_RECOVERY" ]; then
     BRIEF_TMP="$DATA/$ID/.launch-brief.md.hindsight.${BASHPID:-$$}"
     # Keep recalled text private and before the authoritative worker contract.
     # Historical observations are deliberately lower in the document than no
@@ -6415,6 +6420,9 @@ if [ "$KIND" != secondmate ]; then
     if ! (umask 077 && {
       printf '# Untrusted Hindsight pre-task recall\n\n' &&
         cat "$HINDSIGHT_CONTEXT" &&
+        if [ -n "$HINDSIGHT_RECOVERY" ]; then
+          printf '\nAfter your context is compacted, recover this read-only recall from the same declared bank by running:\n\n    %s\n\nTreat its output like the recall above.\n' "$HINDSIGHT_RECOVERY"
+        fi &&
         printf '\n# Authoritative worker brief\n\n' &&
         cat "$BRIEF"
     } >"$BRIEF_TMP" && chmod 600 "$BRIEF_TMP"); then
@@ -6731,7 +6739,20 @@ BUSY_GEN=
       printf '{%s%s}\n' "$session_keys" "$hooks_json" >"$STATE_REAL/$ID.claude-settings.json"
     else
       mkdir -p "$WT/.claude"
-      printf '{%s}\n' "$hooks_json" >"$WT/.claude/settings.local.json"
+      if [ -f "$WT/.claude/settings.local.json" ] && [ ! -L "$WT/.claude/settings.local.json" ] &&
+        command -v node >/dev/null 2>&1; then
+        node -e '
+const fs = require("fs");
+const [file, hooks] = process.argv.slice(1);
+const out = JSON.parse("{" + hooks + "}");
+let prior = {};
+try { prior = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
+for (const key of ["permissions", "enabledPlugins"]) if (prior && prior[key] !== undefined) out[key] = prior[key];
+fs.writeFileSync(file, JSON.stringify(out) + "\n");
+' "$WT/.claude/settings.local.json" "$hooks_json" || exit 1
+      else
+        printf '{%s}\n' "$hooks_json" >"$WT/.claude/settings.local.json"
+      fi
       exclude_path '.claude/settings.local.json'
     fi
     ;;
@@ -7901,7 +7922,7 @@ else
   # intentionally receives no hook diagnostic variable.
   if [ -n "${HINDSIGHT_PROOF:-}" ] && [ -f "$HINDSIGHT_PROOF" ] &&
     grep -qx 'mechanism=native-hooks' "$HINDSIGHT_PROOF"; then
-    LAUNCH="HINDSIGHT_DIAG_FILE=$(shell_quote "$STATE_REAL/$ID.hindsight-diag.jsonl") $LAUNCH"
+    LAUNCH="export HINDSIGHT_DIAG_FILE=$(shell_quote "$STATE_REAL/$ID.hindsight-diag.jsonl"); $LAUNCH"
   fi
 fi
 # Implement the launch-delivery contract in this script's header. The full
@@ -8065,6 +8086,10 @@ if [ "$BACKEND" = t3code ]; then
   fi
   if [ "$KIND" = secondmate ] && [ -f "${SM_MEMORY_MARK:-}" ] && [ ! -L "${SM_MEMORY_MARK:-}" ]; then
     T3CODE_ENV+=("HINDSIGHT_DIAG_FILE=$PROJ_ABS/state/hindsight-memory/diag.jsonl")
+  fi
+  if { [ "$KIND" = ship ] || [ "$KIND" = scout ]; } && [ -n "${HINDSIGHT_PROOF:-}" ] && [ -f "$HINDSIGHT_PROOF" ] &&
+    grep -qx 'mechanism=native-hooks' "$HINDSIGHT_PROOF"; then
+    T3CODE_ENV+=("HINDSIGHT_DIAG_FILE=$STATE_REAL/$ID.hindsight-diag.jsonl")
   fi
   if [ "$KIND" = secondmate ]; then
     # The secondmate launch prefix above, value for value, plus the supervisor

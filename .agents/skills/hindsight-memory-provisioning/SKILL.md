@@ -34,7 +34,9 @@ Firstmate workflow.
   leased worktree. `harness-adapters` and `fm-spawn` remain the launch owners.
 
 Never bypass a failed gate. Pane-backed Codex workers keep hooks disabled and
-use the gate's read-only parent recall; they cannot satisfy `retain=stop`.
+use the gate's read-only parent recall; after compaction they rerun the
+`worker-gate` recovery command their launch brief names. They cannot satisfy
+`retain=stop`.
 Claude workers and interactive Claude or Codex homes use the verified native
 hooks. After inherited memory configuration changes, rerun the affected home
 gate before treating convergence as complete.

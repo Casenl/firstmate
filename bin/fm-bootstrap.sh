@@ -603,8 +603,8 @@ secondmate_sync() {
     fi
     if awk -F '\t' '$1 == "hindsight-memory" && ($2 == "pushed" || $2 == "removed") { found = 1 } END { exit !found }' "$report"; then
       harness=$(fm_meta_get "$meta" harness)
-      if ! memory_out=$(FM_HOME="$home_real" FM_ROOT_OVERRIDE="$home_real" \
-        "$home_real/bin/fm-hindsight-memory.sh" home-gate "$harness" "$home_real" 2>&1); then
+      if ! memory_out=$(FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
+        "$SCRIPT_DIR/fm-secondmate-memory.sh" gate "$id" "$harness" "$home_real" 2>&1); then
         echo "SECONDMATE_SYNC: secondmate $id: skipped: Hindsight memory check failed after inheritance"
         [ -z "$memory_out" ] || printf '%s\n' "$memory_out" | sed 's/^/HINDSIGHT_MEMORY: /'
       fi

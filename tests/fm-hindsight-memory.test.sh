@@ -4,8 +4,8 @@
 # reads the operator's Hindsight setup or mutates a live service.
 set -u
 
-# shellcheck source=tests/lib.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+# shellcheck source=tests/fixtures.sh
+. "$(dirname "${BASH_SOURCE[0]}")/fixtures.sh"
 
 TMP_ROOT=$(fm_test_tmproot fm-hindsight-memory)
 TOKEN='test-hindsight-token-never-print'
@@ -13,21 +13,26 @@ SERVER_PID=
 trap '[ -z "$SERVER_PID" ] || kill "$SERVER_PID" 2>/dev/null || true; fm_test_cleanup' EXIT
 command -v node >/dev/null 2>&1 || { echo '1..0 # SKIP node is not installed'; exit 0; }
 
-new_world() { # <name>
-  local w="$TMP_ROOT/$1"
-  mkdir -p "$w/u/.hindsight/coding-agents/dist" "$w/u/.claude" "$w/u/.codex" \
-    "$w/h/config" "$w/h/data" "$w/h/state" "$w/repo" "$w/wt"
+install_runtime() { # <user-home> [claude-config-dir]
+  local u=$1 cc=${2:-$1/.claude}
+  mkdir -p "$u/.hindsight/coding-agents/dist" "$cc" "$u/.codex"
   printf '{"name":"@vectorize-io/hindsight-coding-agents","version":"0.9.1"}\n' \
-    >"$w/u/.hindsight/coding-agents/package.json"
+    >"$u/.hindsight/coding-agents/package.json"
   for h in claude codex; do
-    printf '// fixture\n' >"$w/u/.hindsight/coding-agents/dist/$h-sessionstart-hook.js"
-    printf '// fixture\n' >"$w/u/.hindsight/coding-agents/dist/$h-hook.js"
-    printf '// fixture\n' >"$w/u/.hindsight/coding-agents/dist/$h-stop-hook.js"
+    printf '// fixture\n' >"$u/.hindsight/coding-agents/dist/$h-sessionstart-hook.js"
+    printf '// fixture\n' >"$u/.hindsight/coding-agents/dist/$h-hook.js"
+    printf '// fixture\n' >"$u/.hindsight/coding-agents/dist/$h-stop-hook.js"
   done
   printf '{"hooks":{"SessionStart":[{"hooks":[{"command":"node %s/.hindsight/coding-agents/dist/claude-sessionstart-hook.js"}]}],"UserPromptSubmit":[{"hooks":[{"command":"node %s/.hindsight/coding-agents/dist/claude-hook.js"}]}],"Stop":[{"hooks":[{"command":"node %s/.hindsight/coding-agents/dist/claude-stop-hook.js"}]}]}}\n' \
-    "$w/u" "$w/u" "$w/u" >"$w/u/.claude/settings.json"
+    "$u" "$u" "$u" >"$cc/settings.json"
   printf '{"hooks":{"SessionStart":[{"hooks":[{"command":"node %s/.hindsight/coding-agents/dist/codex-sessionstart-hook.js"}]}],"UserPromptSubmit":[{"hooks":[{"command":"node %s/.hindsight/coding-agents/dist/codex-hook.js"}]}],"Stop":[{"hooks":[{"command":"node %s/.hindsight/coding-agents/dist/codex-stop-hook.js"}]}]}}\n' \
-    "$w/u" "$w/u" "$w/u" >"$w/u/.codex/hooks.json"
+    "$u" "$u" "$u" >"$u/.codex/hooks.json"
+}
+
+new_world() { # <name>
+  local w="$TMP_ROOT/$1"
+  mkdir -p "$w/h/config" "$w/h/data" "$w/h/state" "$w/repo" "$w/wt"
+  install_runtime "$w/u"
   git -C "$w/repo" init -q -b main
   printf 'fixture\n' >"$w/repo/readme"
   git -C "$w/repo" add readme
@@ -39,7 +44,8 @@ new_world() { # <name>
 memory() { # <world> <args...>
   local w=$1
   shift
-  HOME="$w/u" FM_HOME="$w/h" "$ROOT/bin/fm-hindsight-memory.sh" "$@"
+  HOME="$w/u" CLAUDE_CONFIG_DIR="${TEST_CLAUDE_CONFIG_DIR:-}" CODEX_HOME= HINDSIGHT_CONFIG= \
+    FM_HOME="$w/h" "$ROOT/bin/fm-hindsight-memory.sh" "$@"
 }
 
 declare_ready_project() { # <world> [posture]
@@ -54,10 +60,10 @@ declare_ready_project() { # <world> [posture]
   esac
 }
 
-write_ready_config() { # <world> <api-url> [extra-top-level]
-  local w=$1 url=$2 extra=${3:-}
-  printf '{"serverMode":"self-hosted","apiUrl":"%s","apiToken":"%s","optInOnly":true,"resolveWorktrees":true,"mapPathToBank":{"%s/repo":"bank-good"},"autoInject":"recall","autoInjectEveryTurns":0,"retainSessions":false,"writeTools":false,"autoSeed":false,"manageBankConfig":false,"codebaseSurvey":false,"gitIngest":"none"%s}\n' \
-    "$url" "$TOKEN" "$w" "$extra" >"$w/u/.hindsight/coding-agent.json"
+write_ready_config() { # <world> <api-url> [extra-top-level] [user-home] [repo]
+  local w=$1 url=$2 extra=${3:-} u=${4:-$1/u} repo=${5:-$1/repo}
+  printf '{"serverMode":"self-hosted","apiUrl":"%s","apiToken":"%s","optInOnly":true,"resolveWorktrees":true,"mapPathToBank":{"%s":"bank-good"},"autoInject":"recall","autoInjectEveryTurns":0,"retainSessions":false,"writeTools":false,"autoSeed":false,"manageBankConfig":false,"codebaseSurvey":false,"gitIngest":"none"%s}\n' \
+    "$url" "$TOKEN" "$repo" "$extra" >"$u/.hindsight/coding-agent.json"
 }
 
 test_schema_and_explicit_intake() {
@@ -133,15 +139,65 @@ test_mcp_retain_exposure() {
   native="$w/u/.hindsight/coding-agents/dist/mcp-server.js"
   printf '// fixture\n' >"$native"
   printf '[mcp_servers.hindsight]\ncommand = "node"\nargs = ["%s"]\n' "$native" >"$w/u/.codex/config.toml"
-  memory "$w" project-check repo "$w/wt" codex --offline >/dev/null || fail 'read-only native MCP was refused'
+  out=$(memory "$w" project-check repo "$w/wt" codex --offline 2>&1) && fail 'recall-only accepted a native Hindsight MCP server'
+  assert_contains "$out" 'Hindsight MCP server hindsight' 'native MCP retain path was not named'
   printf '[mcp_servers.hindsight]\ncommand = "custom-hindsight"\n' >"$w/u/.codex/config.toml"
   out=$(memory "$w" project-check repo "$w/wt" codex --offline 2>&1) && fail 'unproved retain-capable MCP passed'
   assert_contains "$out" 'Hindsight MCP server hindsight' 'MCP retain path was not named'
   printf 'project:repo posture=disabled bank=none harnesses=none cadence=none retain=none seed=off\n' >"$w/h/config/hindsight-memory"
-  printf '[mcp_servers.hindsight]\ncommand = "node"\nargs = ["%s"]\n' "$native" >"$w/u/.codex/config.toml"
-  out=$(memory "$w" worker-gate repo "$w/wt" codex "$w/repo/readme" "$w/context" "$w/proof" 2>&1) && fail 'disabled accepted a native MCP server'
+  out=$(memory "$w" worker-gate repo "$w/wt" codex "$w/repo/readme" "$w/context" "$w/proof" 2>&1) && fail 'disabled accepted a user-scope Codex MCP server'
   assert_contains "$out" 'Hindsight MCP server hindsight' 'disabled MCP refusal missing'
-  pass 'only the native read-only MCP posture is accepted, and disabled exposes no MCP path'
+  pass 'no Hindsight MCP server is accepted for a non-retaining subject'
+}
+
+# A user-scope Claude MCP server on the selected account must not make a
+# disabled project's isolated worker unlaunchable; the deny lands only in that
+# worker's own gitignored settings, beside what was already there.
+test_disabled_claude_worker_denies_user_mcp() {
+  local w acct out before
+  w=$(new_world mcp-deny)
+  acct="$w/account"
+  mkdir -p "$acct" "$w/wt/.claude"
+  printf 'project:repo posture=disabled bank=none harnesses=none cadence=none retain=none seed=off\n' >"$w/h/config/hindsight-memory"
+  rm -rf "$w/u/.hindsight/coding-agents"
+  printf '{"mcpServers":{"hindsight-notes":{"command":"hindsight-mcp"}}}\n' >"$acct/.claude.json"
+  printf '{"model":"keep","permissions":{"deny":["Bash(rm:*)"]}}\n' >"$w/wt/.claude/settings.local.json"
+  before=$(cat "$acct/.claude.json")
+  out=$(memory "$w" worker-gate repo "$w/wt" claude "$w/repo/readme" "$w/context" "$w/proof" 2>&1) ||
+    fail "the ambient account without the server was refused: $out"
+  assert_not_contains "$(cat "$w/wt/.claude/settings.local.json")" 'mcp__hindsight-notes' \
+    'a deny was derived from an account the worker does not use'
+  out=$(TEST_CLAUDE_CONFIG_DIR="$acct" memory "$w" worker-gate repo "$w/wt" claude "$w/repo/readme" "$w/context" "$w/proof" 2>&1) ||
+    fail "disabled Claude worker with a user-scope MCP server was refused: $out"
+  node -e '
+const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+const deny = s.permissions.deny;
+if (s.model !== "keep") throw new Error("unrelated setting lost");
+if (!deny.includes("Bash(rm:*)")) throw new Error("existing deny lost");
+if (!deny.includes("mcp__hindsight-notes")) throw new Error("server not denied");
+' "$w/wt/.claude/settings.local.json" || fail 'worker settings did not carry the deny beside existing settings'
+  assert_equals "$before" "$(cat "$acct/.claude.json")" 'the selected account user config was modified'
+  assert_absent "$w/context" 'disabled gate left a context file'
+  pass 'a disabled Claude worker denies the selected account user MCP server in its own settings only'
+}
+
+test_tracked_worker_settings_are_not_rewritten() {
+  local w acct out before
+  w=$(new_world mcp-tracked)
+  acct="$w/account"
+  mkdir -p "$acct" "$w/wt/.claude"
+  printf 'project:repo posture=disabled bank=none harnesses=none cadence=none retain=none seed=off\n' >"$w/h/config/hindsight-memory"
+  rm -rf "$w/u/.hindsight/coding-agents"
+  printf '{"mcpServers":{"hindsight-notes":{"command":"hindsight-mcp"}}}\n' >"$acct/.claude.json"
+  printf '{"model":"tracked"}\n' >"$w/wt/.claude/settings.local.json"
+  git -C "$w/wt" add -f .claude/settings.local.json
+  git -C "$w/wt" -c user.name=Test -c user.email=test@example.invalid commit -qm tracked
+  before=$(cat "$w/wt/.claude/settings.local.json")
+  out=$(TEST_CLAUDE_CONFIG_DIR="$acct" memory "$w" worker-gate repo "$w/wt" claude "$w/repo/readme" "$w/context" "$w/proof" 2>&1) &&
+    fail 'a tracked project settings file was rewritten to pass the gate'
+  assert_contains "$out" 'Hindsight MCP server hindsight-notes' 'tracked-settings refusal did not name the server'
+  assert_equals "$before" "$(cat "$w/wt/.claude/settings.local.json")" 'tracked project settings were modified'
+  pass 'a tracked worker settings file is never rewritten; the gate keeps its actionable refusal'
 }
 
 start_recall_server() { # <world>
@@ -150,18 +206,19 @@ start_recall_server() { # <world>
   # shellcheck disable=SC2016
   node -e '
 const http = require("http"), fs = require("fs");
-const [portFile, logFile, token] = process.argv.slice(1);
+const [portFile, logFile, token, queryFile] = process.argv.slice(1);
 const server = http.createServer((req, res) => {
   let body = "";
   req.on("data", chunk => body += chunk);
   req.on("end", () => {
     fs.appendFileSync(logFile, `${req.method} ${req.url} ${req.headers.authorization === "Bearer " + token ? "auth-ok" : "auth-bad"}\n`);
+    try { fs.writeFileSync(queryFile, JSON.parse(body).query); } catch {}
     res.writeHead(200, {"content-type":"application/json"});
     res.end(JSON.stringify({results:[{text:"historical fixture fact"}]}));
   });
 });
 server.listen(0, "127.0.0.1", () => fs.writeFileSync(portFile, String(server.address().port)));
-' "$w/port" "$w/requests" "$TOKEN" &
+' "$w/port" "$w/requests" "$TOKEN" "$w/query" &
   SERVER_PID=$!
   for _ in $(seq 1 100); do [ -s "$w/port" ] && return 0; sleep 0.02; done
   return 1
@@ -194,20 +251,39 @@ test_codex_parent_recall_is_read_only() {
 }
 
 test_migration_disabled_and_compaction_evidence() {
-  local w out rc
+  local w out rc nonode tool h
   w=$(new_world migration)
   out=$(memory "$w" home-gate codex "$w/h" 2>&1)
   rc=$?
   expect_code 3 "$rc" 'undeclared existing home'
   assert_contains "$out" 'MIGRATION' 'existing home did not receive a migration diagnostic'
+  # A legacy home with the runtime installed and the project mapped is not
+  # memory-inert, and this host has no node: ordinary workers still launch.
+  write_ready_config "$w" 'http://127.0.0.1:1'
+  nonode="$w/no-node-bin"
+  mkdir -p "$nonode"
+  for tool in bash env dirname basename awk sed grep cat rm mkdir chmod mv cut tr perl git; do
+    ln -s "$(command -v "$tool")" "$nonode/$tool"
+  done
+  for h in codex pi; do
+    : >"$w/context"
+    : >"$w/proof"
+    out=$(PATH="$nonode" memory "$w" worker-gate repo "$w/wt" "$h" "$w/repo/readme" "$w/context" "$w/proof" 2>&1) ||
+      fail "legacy home refused an ordinary $h worker: $out"
+    assert_contains "$out" 'HINDSIGHT_MEMORY: MIGRATION: project:repo has no config/hindsight-memory declaration' \
+      "legacy $h worker launch had no migration diagnostic"
+    assert_absent "$w/context" "legacy $h worker received Firstmate-provided recall"
+    assert_absent "$w/proof" "legacy $h worker received a memory proof"
+  done
+  rm -f "$w/u/.hindsight/coding-agent.json"
   printf 'home posture=disabled bank=none harnesses=none cadence=none retain=none seed=off\n' >"$w/h/config/hindsight-memory"
   out=$(memory "$w" worker-gate repo "$w/wt" codex "$w/repo/readme" "$w/context" "$w/proof" 2>&1) &&
     fail 'an existing shared declaration silently accepted an unknown project worktree'
   assert_contains "$out" 'project:repo has no config/hindsight-memory declaration' 'unknown-worktree refusal did not name the missing owner record'
   printf 'project:repo posture=disabled bank=none harnesses=none cadence=none retain=none seed=off\n' >"$w/h/config/hindsight-memory"
   rm -rf "$w/u/.hindsight/coding-agents" "$w/u/.claude" "$w/u/.codex"
-  memory "$w" worker-gate repo "$w/wt" pi "$w/repo/readme" "$w/context" "$w/proof" >/dev/null \
-    || fail 'explicit disabled posture did not permit a non-memory harness'
+  PATH="$nonode" memory "$w" worker-gate repo "$w/wt" pi "$w/repo/readme" "$w/context" "$w/proof" >/dev/null \
+    || fail 'explicit disabled posture did not permit a non-memory harness on a host without node'
   assert_absent "$w/context" 'disabled gate left a context file'
   declare_ready_project "$w"
   write_ready_config "$w" 'http://127.0.0.1:1'
@@ -229,8 +305,8 @@ test_inherited_change_is_regated() {
   local w child out rc
   w="$TMP_ROOT/inherited"
   child="$w/mate"
-  mkdir -p "$w/home/config" "$w/home/data" "$w/home/state" \
-    "$child/bin" "$child/config" "$child/data" "$child/state" "$child/projects"
+  mkdir -p "$w/home/config/secondmate-accounts/mate" "$w/home/data" "$w/home/state" \
+    "$child/bin" "$child/config" "$child/data" "$child/state" "$child/projects" "$w/u/.claude"
   printf '# Firstmate fixture\n' >"$child/AGENTS.md"
   printf 'mate\n' >"$child/.fm-secondmate-home"
   printf 'secondmate:mate posture=disabled bank=none harnesses=none cadence=none retain=none seed=off placement=local\n' \
@@ -238,28 +314,126 @@ test_inherited_change_is_regated() {
   {
     printf 'window=fm-mate\n'
     printf 'kind=secondmate\n'
-    printf 'harness=codex\n'
+    printf 'harness=claude\n'
     printf 'home=%s\n' "$child"
   } >"$w/home/state/mate.meta"
   printf -- '- mate - fixture (home: %s; scope: tests; projects: ; added 2026-12-03)\n' "$child" \
     >"$w/home/data/secondmates.md"
-  printf '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >"%s"\nexit 1\n' '%s' "$w/gate.log" \
-    >"$child/bin/fm-hindsight-memory.sh"
-  chmod +x "$child/bin/fm-hindsight-memory.sh"
-  out=$(FM_HOME="$w/home" FM_ROOT_OVERRIDE="$ROOT" FM_INHERITABLE_CONFIG=hindsight-memory \
+  # The launch pins this mate to an alternate Claude account through the
+  # primary's config; only that account registers the memory hooks, and the
+  # runtime maps the child home to a bank, so the mate is not memory-inert.
+  install_runtime "$w/u" "$w/account"
+  rm -f "$w/u/.codex/hooks.json"
+  printf '%s\n' "$w/account" >"$w/home/config/secondmate-accounts/mate/claude-account"
+  write_ready_config "$w" 'http://127.0.0.1:1' '' "$w/u" "$child"
+  out=$(HOME="$w/u" CLAUDE_CONFIG_DIR='' CODEX_HOME= FM_HOME="$w/home" FM_ROOT_OVERRIDE="$ROOT" FM_INHERITABLE_CONFIG=hindsight-memory \
     "$ROOT/bin/fm-config-push.sh" 2>&1)
   rc=$?
-  expect_code 1 "$rc" 'inherited declaration gate refusal'
-  assert_grep 'home-gate codex' "$w/gate.log" 'config push did not rerun the home gate'
+  expect_code 1 "$rc" 'inherited declaration gate on the selected account'
   assert_contains "$out" 'hindsight-memory: check failed after inheritance' 'regate failure was not surfaced'
+  assert_contains "$out" "$w/account/settings.json" 'regate did not inspect the account the mate launches with'
   assert_grep 'secondmate:mate posture=disabled' "$child/config/hindsight-memory" 'declaration was not inherited byte-for-byte'
-  pass 'an inherited memory declaration change is not converged until the child home gate passes'
+  printf '{}\n' >"$w/account/settings.json"
+  printf 'secondmate:mate posture=disabled bank=none harnesses=none cadence=none retain=none seed=off placement=local\n\n' \
+    >"$w/home/config/hindsight-memory"
+  out=$(HOME="$w/u" CLAUDE_CONFIG_DIR='' CODEX_HOME= FM_HOME="$w/home" FM_ROOT_OVERRIDE="$ROOT" FM_INHERITABLE_CONFIG=hindsight-memory \
+    "$ROOT/bin/fm-config-push.sh" 2>&1) || fail "inherited declaration with an inert selected account failed: $out"
+  assert_contains "$out" 'hindsight-memory: checked' 'passing regate was not reported'
+  assert_grep 'subject=secondmate:mate posture=disabled' "$child/state/hindsight-memory/declaration" \
+    'passing regate did not record the declaration the mate will launch under'
+  pass 'an inherited memory declaration change is re-gated on the account the mate launches with'
+}
+
+# Execute what a spawned worker actually receives: the staged launch command
+# with the harness replaced by an environment probe, and the launch brief's
+# Codex recovery command run as written.
+spawn_case() { # <name> <harness> <id>
+  local c="$TMP_ROOT/$1"
+  mkdir -p "$c"
+  SPAWN_HOME="$c/home"
+  SPAWN_PROJ="$c/project"
+  SPAWN_WT="$c/wt"
+  SPAWN_FAKEBIN=$(fm_test_make_spawn_fakebin "$c/fake" claude codex)
+  fm_test_spawn_home "$SPAWN_HOME" "$2"
+  fm_git_worktree "$SPAWN_PROJ" "$SPAWN_WT" "wt-$1"
+  fm_test_spawn_brief "$SPAWN_HOME" "$3" "Keep the widget cache coherent for $3."
+  install_runtime "$SPAWN_HOME/user-home"
+  printf 'project:project posture=recall-only bank=bank-good harnesses=claude,codex cadence=session retain=none seed=off\n' \
+    >"$SPAWN_HOME/config/hindsight-memory"
+  SPAWN_LAUNCH_LOG="$c/launch.log"
+  SPAWN_PANE_LOG="$c/pane.log"
+  : >"$SPAWN_LAUNCH_LOG"
+  : >"$SPAWN_PANE_LOG"
+}
+
+run_spawn_case() { # <id>
+  FM_FAKE_LAUNCH_LOG="$SPAWN_LAUNCH_LOG" FM_FAKE_PANE_LOG="$SPAWN_PANE_LOG" \
+    fm_test_run_spawn "$SPAWN_HOME" "$SPAWN_WT" "$SPAWN_FAKEBIN" "$1" "$SPAWN_PROJ" --mode no-mistakes --yolo off
+}
+
+test_claude_worker_receives_scoped_diagnostics() {
+  local id=mem-claude-a1 out seen want
+  spawn_case spawn-claude claude "$id"
+  write_ready_config "$TMP_ROOT/spawn-claude" 'http://127.0.0.1:1' '' "$SPAWN_HOME/user-home" "$SPAWN_PROJ"
+  printf '{"mcpServers":{"hindsight-notes":{"command":"hindsight-mcp"}}}\n' >"$SPAWN_HOME/user-home/.claude.json"
+  printf 'project:project posture=disabled bank=none harnesses=none cadence=none retain=none seed=off\n' \
+    >"$SPAWN_HOME/config/hindsight-memory"
+  rm -rf "$SPAWN_HOME/user-home/.hindsight/coding-agents"
+  out=$(run_spawn_case "$id") || fail "disabled Claude worker with a user-scope MCP server did not launch: $out"
+  node -e '
+const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+if (!s.permissions.deny.includes("mcp__hindsight-notes")) throw new Error("deny lost");
+if (!s.hooks || !s.hooks.UserPromptSubmit) throw new Error("busy hooks missing");
+' "$SPAWN_WT/.claude/settings.local.json" || fail 'worker settings lost the MCP deny or the busy hooks'
+
+  spawn_case spawn-claude-active claude "$id"
+  write_ready_config "$TMP_ROOT/spawn-claude-active" 'http://127.0.0.1:1' '' "$SPAWN_HOME/user-home" "$SPAWN_PROJ"
+  out=$(run_spawn_case "$id") || fail "recall-only Claude worker did not launch: $out"
+  printf '#!/bin/sh\nprintf "%%s\\n" "${HINDSIGHT_DIAG_FILE-unset}"\n' >"$SPAWN_FAKEBIN/claude"
+  chmod +x "$SPAWN_FAKEBIN/claude"
+  seen=$(env -i HOME="$TMP_ROOT/pane-home" PATH="$SPAWN_FAKEBIN:$PATH" TERM=xterm TMUX=synthetic-pane \
+    /bin/sh -c "$(grep '^export ' "$SPAWN_PANE_LOG")
+$(cat "$SPAWN_LAUNCH_LOG")") || fail 'the emitted Claude launch failed to run'
+  want="$(cd "$SPAWN_HOME/state" && pwd -P)/$id.hindsight-diag.jsonl"
+  assert_equals "$want" "$seen" 'the Claude worker process did not inherit its task-scoped diagnostic file'
+  pass 'a Claude worker process inherits its task-scoped diagnostics and keeps a per-worker MCP deny'
+}
+
+test_codex_worker_recall_and_recovery() {
+  local id=mem-codex-a1 port out recovery source
+  spawn_case spawn-codex codex "$id"
+  start_recall_server "$TMP_ROOT/spawn-codex" || fail 'recall server did not start'
+  port=$(cat "$TMP_ROOT/spawn-codex/port")
+  write_ready_config "$TMP_ROOT/spawn-codex" "http://127.0.0.1:$port" '' "$SPAWN_HOME/user-home" "$SPAWN_PROJ"
+  out=$(run_spawn_case "$id") || fail "recall-only Codex worker did not launch: $out"
+  source=$(cat "$SPAWN_HOME/data/$id/brief.md")
+  assert_equals "$(printf '%s' "$source" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')" \
+    "$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$TMP_ROOT/spawn-codex/query")" \
+    'parent recall was not queried with the task brief alone'
+  assert_grep 'historical fixture fact' "$SPAWN_HOME/data/$id/launch-brief.md" 'launch brief lacks the parent recall'
+  recovery=$(awk '/recover this read-only recall/ { want = 1; next } want && /^    / { sub(/^    /, ""); print; exit }' \
+    "$SPAWN_HOME/data/$id/launch-brief.md")
+  [ -n "$recovery" ] || fail 'launch brief gives the Codex worker no compaction recovery command'
+  : >"$TMP_ROOT/spawn-codex/requests"
+  out=$(env -i HOME="$SPAWN_HOME/user-home" PATH="$PATH" /bin/sh -c "$recovery" 2>&1) ||
+    fail "the Codex compaction recovery command failed: $out"
+  assert_contains "$out" 'historical fixture fact' 'recovery did not return the declared bank recall'
+  assert_grep 'POST /v1/default/banks/bank-good/memories/recall auth-ok' "$TMP_ROOT/spawn-codex/requests" \
+    'recovery did not use the read-only recall endpoint of the declared bank'
+  assert_grep 'mechanism=parent-recall' "$SPAWN_HOME/state/$id.hindsight-proof" 'recovery left no parent recall proof'
+  kill "$SERVER_PID" 2>/dev/null || true
+  SERVER_PID=
+  pass 'a Codex worker recall is task-specific and its compaction recovery re-recalls the declared bank'
 }
 
 fm_test_run \
   test_schema_and_explicit_intake \
   test_exact_worktree_and_strict_recall_only \
   test_mcp_retain_exposure \
+  test_disabled_claude_worker_denies_user_mcp \
+  test_tracked_worker_settings_are_not_rewritten \
   test_codex_parent_recall_is_read_only \
   test_migration_disabled_and_compaction_evidence \
-  test_inherited_change_is_regated
+  test_inherited_change_is_regated \
+  test_claude_worker_receives_scoped_diagnostics \
+  test_codex_worker_recall_and_recovery
