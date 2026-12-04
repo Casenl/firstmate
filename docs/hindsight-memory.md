@@ -168,7 +168,8 @@ is fast-forwarded to the primary's commit before its host probe runs, at launch
 and when an inherited declaration change is re-gated. A local secondmate is
 re-gated from the primary with the same account pin its launch uses.
 Other Firstmate launchers must follow the provisioning skill's `home-check`
-and `home-gate` sequence before starting the interactive harness.
+and `home-gate` sequence before starting the interactive harness, and export
+the path `bin/fm-hindsight-memory.sh profile` prints as `HINDSIGHT_CONFIG`.
 
 ## Migrate existing homes
 
