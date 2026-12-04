@@ -40,11 +40,12 @@ SecondMate compatibility contract.
 ## Installed-runtime opt-in
 
 `tests/fm-hindsight-memory-live-e2e.test.sh` verifies the installed release and
-real Claude/Codex registrations without writing to the memory service. Set its
-control variable to the exact recall-only bank already mapped to this checkout:
+real Claude/Codex registrations without writing to the memory service. Opt in
+with its control variable and name the exact recall-only bank already mapped to
+this checkout:
 
 ```sh
-FM_HINDSIGHT_MEMORY_LIVE=<bank-id> \
+FM_HINDSIGHT_MEMORY_LIVE=1 FM_HINDSIGHT_MEMORY_LIVE_BANK=<bank-id> \
   bin/fm-test-run.sh tests/fm-hindsight-memory-live-e2e.test.sh
 ```
 

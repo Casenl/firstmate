@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Opt-in installed-runtime lifecycle verification for Hindsight 0.9.1+.
 #
-# Set FM_HINDSIGHT_MEMORY_LIVE to the exact recall-only bank mapped to this
-# checkout. The strict verifier first proves the real Claude and Codex hook
-# registrations, exact bank, per-prompt recall cadence, no retention, no seed
-# or import, no write tools, and API reachability. It then invokes the installed
-# release's exact vendor hook entrypoints with Claude/Codex payload shapes for
-# SessionStart, UserPromptSubmit, Stop, compact SessionStart, and the next
-# prompt. Only read-only recall reaches the configured service; retain is
-# disabled and every cache/diagnostic artifact is redirected to an isolated
-# HOME. Existing Claude/Codex hook-layer live suites own vendor delivery itself.
+# Set FM_HINDSIGHT_MEMORY_LIVE=1 to opt in and FM_HINDSIGHT_MEMORY_LIVE_BANK to
+# the exact recall-only bank mapped to this checkout. The strict verifier first
+# proves the real Claude and Codex hook registrations, exact bank, per-prompt
+# recall cadence, no retention, no seed or import, no write tools, and API
+# reachability. It then invokes the installed release's exact vendor hook
+# entrypoints with Claude/Codex payload shapes for SessionStart,
+# UserPromptSubmit, Stop, compact SessionStart, and the next prompt. Only
+# read-only recall reaches the configured service; retain is disabled and every
+# cache/diagnostic artifact is redirected to an isolated HOME. Existing
+# Claude/Codex hook-layer live suites own vendor delivery itself.
 set -u
 
 # shellcheck source=tests/lib.sh
@@ -17,9 +18,9 @@ set -u
 
 fm_live_gate opt-in FM_HINDSIGHT_MEMORY_LIVE claude codex node jq
 
-BANK=$FM_HINDSIGHT_MEMORY_LIVE
+BANK=${FM_HINDSIGHT_MEMORY_LIVE_BANK:-}
 case "$BANK" in
-  *[!A-Za-z0-9._:-]*|'') fail 'FM_HINDSIGHT_MEMORY_LIVE must be one exact bank id' ;;
+  *[!A-Za-z0-9._:-]*|'') fail 'FM_HINDSIGHT_MEMORY_LIVE_BANK must be one exact bank id' ;;
 esac
 
 REAL_HOME=${HOME:?}
