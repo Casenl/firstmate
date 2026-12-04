@@ -551,7 +551,7 @@ test_bootstrap_nudge_failure_records_retry_marker() {
 }
 
 test_bootstrap_nudge_retry_is_idempotent() {
-  local w c1 fakebin out marker out2
+  local w c1 fakebin out marker out2 migration
   w=$(new_world nudge-retry)
   c1=$(head_of "$w/main")
   add_sm_worktree "$w" sm-instr "$c1"
@@ -576,8 +576,10 @@ test_bootstrap_nudge_retry_is_idempotent() {
 
   out2=$(PATH="$fakebin:$BASE_PATH" FM_HOME="$w/home" FM_ROOT_OVERRIDE="$w/main" \
     FM_SEND_SETTLE=0 "$ROOT/bin/fm-bootstrap.sh" 2>/dev/null)
-  [ -z "$out2" ] || fail "idempotent retry should converge to silence, got: $out2"
-  pass "T8d bootstrap nudge retry is idempotent after success"
+  migration='HINDSIGHT_MEMORY: MIGRATION: this home has no config/hindsight-memory declaration; it has no granted write posture (docs/hindsight-memory.md#migrate-existing-homes)'
+  [ "$out2" = "$migration" ] \
+    || fail "idempotent retry should converge to the independent Hindsight migration diagnostic only, got: $out2"
+  pass "T8d bootstrap nudge retry is idempotent after success while migration stays visible"
 }
 
 test_bootstrap_nudge_retry_refuses_changed_home() {

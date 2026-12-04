@@ -98,14 +98,16 @@ run_bootstrap() {
 }
 
 test_primary_bootstrap_materializes_visible_default() {
-  local rec root home fakebin out second
+  local rec root home fakebin out second migration
   rec=$(new_bootstrap_world materialize)
   root=${rec%%|*}
   home=${rec#*|}
   fakebin=$(make_fake_toolchain "$TMP_ROOT/materialize")
 
   out=$(run_bootstrap "$root" "$home" "$fakebin")
-  [ -z "$out" ] || fail "default materialization should stay quiet, got: $out"
+  migration='HINDSIGHT_MEMORY: MIGRATION: this home has no config/hindsight-memory declaration; it has no granted write posture (docs/hindsight-memory.md#migrate-existing-homes)'
+  [ "$out" = "$migration" ] \
+    || fail "default materialization should emit only the independent Hindsight migration diagnostic, got: $out"
   [ "$(<"$home/config/startup-memory-budget")" = 7500 ] \
     || fail "bootstrap did not materialize the visible 7500 default"
   [ "$(FM_HOME="$home" "$BUDGET" read)" = 7500 ] \
@@ -122,7 +124,7 @@ test_primary_bootstrap_materializes_visible_default() {
   run_bootstrap "$root" "$second" "$fakebin" >/dev/null
   [ ! -e "$second/config/startup-memory-budget" ] \
     || fail "secondmate bootstrap created an independent budget instead of awaiting inheritance"
-  pass "primary bootstrap materializes only the visible default and preserves valid captain choices"
+  pass "primary bootstrap materializes only the visible default, preserves valid captain choices, and keeps migration visible"
 }
 
 expect_rejected_read() {
