@@ -150,6 +150,29 @@ test_mcp_retain_exposure() {
   pass 'no Hindsight MCP server is accepted for a non-retaining subject'
 }
 
+# A pane-backed Codex worker turns off exactly the Hindsight servers of its
+# selected account with per-launch overrides; the gate verifies that same list.
+test_codex_worker_mcp_override_scope() {
+  local w out
+  w=$(new_world codex-override)
+  printf 'project:repo posture=disabled bank=none harnesses=none cadence=none retain=none seed=off\n' >"$w/h/config/hindsight-memory"
+  rm -rf "$w/u/.hindsight/coding-agents"
+  printf '[mcp_servers.hindsight]\ncommand = "hindsight-mcp"\n\n[mcp_servers.docs]\ncommand = "docs-mcp"\n' >"$w/u/.codex/config.toml"
+  out=$(memory "$w" codex-mcp-off repo "$w/wt") || fail 'override listing failed'
+  assert_equals 'hindsight' "$out" 'override list must name exactly the Hindsight server'
+  out=$(memory "$w" codex-mcp-off undeclared "$w/wt") || fail 'override listing failed for an undeclared project'
+  assert_equals '' "$out" 'an undeclared project must keep its existing Codex servers'
+  out=$(FM_HINDSIGHT_CODEX_MCP_OFF=hindsight memory "$w" worker-gate repo "$w/wt" codex "$w/repo/readme" "$w/context" "$w/proof" 2>&1) ||
+    fail "the verified override did not satisfy the disabled posture: $out"
+  out=$(FM_HINDSIGHT_CODEX_MCP_OFF='hindsight docs' memory "$w" worker-gate repo "$w/wt" codex "$w/repo/readme" "$w/context" "$w/proof" 2>&1) &&
+    fail 'an override disabling an unrelated server was accepted'
+  assert_contains "$out" 'docs, which is not a configured Hindsight MCP server' 'unrelated override refusal missing'
+  out=$(FM_HINDSIGHT_CODEX_MCP_OFF=hindsight memory "$w" worker-gate repo "$w/wt" claude "$w/repo/readme" "$w/context" "$w/proof" 2>&1) &&
+    fail 'a Codex override was accepted for a Claude worker'
+  assert_contains "$out" 'apply only to a Codex worker' 'cross-harness override refusal missing'
+  pass 'Codex workers disable exactly their Hindsight MCP servers, and the gate verifies that scope'
+}
+
 # A user-scope Claude MCP server on the selected account must not make a
 # disabled project's isolated worker unlaunchable; the deny lands only in that
 # worker's own gitignored settings, beside what was already there.
@@ -399,6 +422,28 @@ $(cat "$SPAWN_LAUNCH_LOG")") || fail 'the emitted Claude launch failed to run'
   pass 'a Claude worker process inherits its task-scoped diagnostics and keeps a per-worker MCP deny'
 }
 
+test_codex_worker_launch_disables_hindsight_mcp() {
+  local id=mem-codex-mcp-a1 out args
+  spawn_case spawn-codex-mcp codex "$id"
+  printf 'project:project posture=disabled bank=none harnesses=none cadence=none retain=none seed=off\n' \
+    >"$SPAWN_HOME/config/hindsight-memory"
+  rm -rf "$SPAWN_HOME/user-home/.hindsight/coding-agents"
+  printf '[mcp_servers.hindsight]\ncommand = "hindsight-mcp"\n\n[mcp_servers.docs]\ncommand = "docs-mcp"\n' \
+    >"$SPAWN_HOME/user-home/.codex/config.toml"
+  out=$(run_spawn_case "$id") || fail "disabled Codex worker with a user-scope Hindsight server did not launch: $out"
+  printf '#!/bin/sh\nfor a in "$@"; do printf "%%s\\n" "$a"; done\n' >"$SPAWN_FAKEBIN/codex"
+  chmod +x "$SPAWN_FAKEBIN/codex"
+  args=$(env -i HOME="$TMP_ROOT/pane-home" PATH="$SPAWN_FAKEBIN:$PATH" TERM=xterm TMUX=synthetic-pane \
+    /bin/sh -c "$(grep '^export ' "$SPAWN_PANE_LOG")
+$(cat "$SPAWN_LAUNCH_LOG")") || fail 'the emitted Codex launch failed to run'
+  printf '%s\n' "$args" | grep -qx 'mcp_servers.hindsight.enabled=false' ||
+    fail 'the Codex worker process was not started with its Hindsight server disabled'
+  assert_not_contains "$args" 'mcp_servers.docs' 'an unrelated Codex server was disabled'
+  assert_equals "$(printf '[mcp_servers.hindsight]\ncommand = "hindsight-mcp"\n\n[mcp_servers.docs]\ncommand = "docs-mcp"')" \
+    "$(cat "$SPAWN_HOME/user-home/.codex/config.toml")" 'the user Codex config was modified'
+  pass 'a disabled Codex worker launches with only its Hindsight MCP server turned off'
+}
+
 test_codex_worker_recall_and_recovery() {
   local id=mem-codex-a1 port out recovery source
   spawn_case spawn-codex codex "$id"
@@ -430,10 +475,12 @@ fm_test_run \
   test_schema_and_explicit_intake \
   test_exact_worktree_and_strict_recall_only \
   test_mcp_retain_exposure \
+  test_codex_worker_mcp_override_scope \
   test_disabled_claude_worker_denies_user_mcp \
   test_tracked_worker_settings_are_not_rewritten \
   test_codex_parent_recall_is_read_only \
   test_migration_disabled_and_compaction_evidence \
   test_inherited_change_is_regated \
   test_claude_worker_receives_scoped_diagnostics \
+  test_codex_worker_launch_disables_hindsight_mcp \
   test_codex_worker_recall_and_recovery

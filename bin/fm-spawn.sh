@@ -3021,7 +3021,7 @@ launch_template() {
     if [ "$kind" = secondmate ]; then
       printf '%s' 'codex __MODELFLAG____EFFORTFLAG____CODEXAPPROVALFLAG__ "$(__OPINPUT__ encode launch-brief < __BRIEF__)"'
     else
-      printf '%s' 'codex __MODELFLAG____EFFORTFLAG____CODEXAPPROVALFLAG__ --disable hooks -c "notify=[\"bash\",\"-c\",\"touch __TURNEND__\"]" "$(__OPINPUT__ encode launch-brief < __BRIEF__)"'
+      printf '%s' 'codex __MODELFLAG____EFFORTFLAG____CODEXAPPROVALFLAG__ --disable hooks __CODEXMCPOFF__-c "notify=[\"bash\",\"-c\",\"touch __TURNEND__\"]" "$(__OPINPUT__ encode launch-brief < __BRIEF__)"'
     fi
     ;;
   opencode) printf '%s' 'OPENCODE_CONFIG_CONTENT='\''{"permission":{"*":"allow"}__EFFORTFLAG__}'\'' __OPENCODEBIN__ __MODELFLAG__--prompt "$(__OPINPUT__ encode launch-brief < __BRIEF__)"' ;;
@@ -6380,6 +6380,7 @@ STATE_REAL=$(cd "$STATE" && pwd -P)
 # worktree checks and never edits Hindsight configuration.
 HINDSIGHT_CONTEXT=
 HINDSIGHT_PROOF=
+HINDSIGHT_CODEX_MCP_OFF=
 if [ "$KIND" != secondmate ]; then
   HINDSIGHT_CONTEXT="$STATE_REAL/$ID.hindsight-context.md"
   HINDSIGHT_PROOF="$STATE_REAL/$ID.hindsight-proof"
@@ -6402,7 +6403,12 @@ if [ "$KIND" != secondmate ]; then
       ;;
     esac
   fi
+  if [ "$HARNESS" = codex ] && [ "$BACKEND" != t3code ] && [ "$RAW_LAUNCH" -eq 0 ]; then
+    HINDSIGHT_CODEX_MCP_OFF=$("${HINDSIGHT_GATE_ENV[@]}" FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
+      "$SCRIPT_DIR/fm-hindsight-memory.sh" codex-mcp-off "$(basename "$PROJ_ABS")" "$WT")
+  fi
   if ! "${HINDSIGHT_GATE_ENV[@]}" FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
+    FM_HINDSIGHT_CODEX_MCP_OFF="$HINDSIGHT_CODEX_MCP_OFF" \
     "$SCRIPT_DIR/fm-hindsight-memory.sh" worker-gate "$(basename "$PROJ_ABS")" "$WT" "$HARNESS" \
     "$SOURCE_BRIEF" "$HINDSIGHT_CONTEXT" "$HINDSIGHT_PROOF"; then
     rm -f -- "$HINDSIGHT_CONTEXT" "$HINDSIGHT_PROOF"
@@ -6410,7 +6416,7 @@ if [ "$KIND" != secondmate ]; then
   fi
   HINDSIGHT_RECOVERY=
   if [ -f "$HINDSIGHT_PROOF" ] && grep -qx 'mechanism=parent-recall' "$HINDSIGHT_PROOF"; then
-    HINDSIGHT_RECOVERY="FM_HOME=$(shell_quote "$FM_HOME") FM_CONFIG_OVERRIDE=$(shell_quote "$CONFIG") FM_DATA_OVERRIDE=$(shell_quote "$DATA") $(shell_quote "$SCRIPT_DIR/fm-hindsight-memory.sh") worker-gate $(shell_quote "$(basename "$PROJ_ABS")") $(shell_quote "$WT") codex $(shell_quote "$SOURCE_BRIEF") $(shell_quote "$HINDSIGHT_CONTEXT") $(shell_quote "$HINDSIGHT_PROOF") && cat $(shell_quote "$HINDSIGHT_CONTEXT")"
+    HINDSIGHT_RECOVERY="FM_HOME=$(shell_quote "$FM_HOME") FM_CONFIG_OVERRIDE=$(shell_quote "$CONFIG") FM_DATA_OVERRIDE=$(shell_quote "$DATA") FM_HINDSIGHT_CODEX_MCP_OFF=$(shell_quote "$HINDSIGHT_CODEX_MCP_OFF") $(shell_quote "$SCRIPT_DIR/fm-hindsight-memory.sh") worker-gate $(shell_quote "$(basename "$PROJ_ABS")") $(shell_quote "$WT") codex $(shell_quote "$SOURCE_BRIEF") $(shell_quote "$HINDSIGHT_CONTEXT") $(shell_quote "$HINDSIGHT_PROOF") && cat $(shell_quote "$HINDSIGHT_CONTEXT")"
   fi
   if [ -s "$HINDSIGHT_CONTEXT" ] || [ -n "$HINDSIGHT_RECOVERY" ]; then
     BRIEF_TMP="$DATA/$ID/.launch-brief.md.hindsight.${BASHPID:-$$}"
@@ -7737,6 +7743,11 @@ case "$LAUNCH" in
   ;;
 esac
 LAUNCH=${LAUNCH//__CODEXAPPROVALFLAG__/$CODEX_APPROVAL_FLAG}
+CODEX_MCP_OFF_FLAGS=
+for codex_mcp_off_name in ${HINDSIGHT_CODEX_MCP_OFF:-}; do
+  CODEX_MCP_OFF_FLAGS="${CODEX_MCP_OFF_FLAGS}-c $(shell_quote "mcp_servers.$codex_mcp_off_name.enabled=false") "
+done
+LAUNCH=${LAUNCH//__CODEXMCPOFF__/$CODEX_MCP_OFF_FLAGS}
 if [ "$KEEP_AI_TRAILERS" = 1 ]; then
   LAUNCH=${LAUNCH//__CLAUDEATTRIBUTION__/}
 else

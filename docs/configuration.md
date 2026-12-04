@@ -1588,7 +1588,8 @@ missing project declaration fails closed.
 
 The file contains no credentials, URLs, or runtime paths. Existing homes with
 no shared file receive a migration diagnostic and no implicit write posture;
-an existing worker may continue only after its worktree is proved inert. New
+their workers and recovery launch as before, with no Firstmate-provided recall,
+proof, or diagnostic scoping. New
 projects and secondmates require an explicit line before intake or seed.
 `config/secondmate-memory` is a legacy compatibility input only while the shared
 file is absent; both files together are refused.

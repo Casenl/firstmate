@@ -35,6 +35,9 @@
 //   mcp-names <home> <claude|codex> [--codex-trusted]
 //     Prints "server <name>" or "plugin <name>" for each Hindsight MCP server
 //     or plugin the config check above would refuse, and nothing else.
+//   config ... --codex-mcp-off <name> (repeatable) counts that Codex server as
+//     disabled by the worker's own launch override; naming a server that is
+//     not a configured Hindsight server fails.
 //   mcp-deny <worktree>
 //     Writes a deny for each Hindsight MCP server, and false for each plugin,
 //     the selected Claude account would give <worktree> into its own
@@ -381,6 +384,14 @@ function codexMcp(home, found, errors) {
   const fix = trusted
     ? "set enabled = false for it in " + project + " or remove it"
     : "set enabled = false for it in " + user + ", or trust " + home + " there and set it in " + project;
+  const argv = process.argv;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] !== "--codex-mcp-off") continue;
+    const name = argv[i + 1];
+    const s = servers.get(name);
+    if (!s || !s.hindsight) fail("mcp codex", "launch override disables " + name + ", which is not a configured Hindsight MCP server; the override must name exactly the Hindsight servers in scope");
+    else s.enabled = false;
+  }
   for (const [name, s] of servers) if (s.hindsight && s.enabled) found.push({ name, source: s.source, kind: "MCP server", fix });
 }
 // A recall-only or disabled secondmate must not reach a Hindsight write tool

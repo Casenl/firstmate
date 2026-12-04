@@ -128,8 +128,14 @@ deny for each such server, and `false` for each such plugin, into that worker's
 own gitignored `.claude/settings.local.json`, keeping every existing setting and
 deny rule, then verifies the result on the selected account before launch. It
 never edits user settings or a tracked project settings file; with a tracked
-file the gate keeps its refusal. Codex has no equivalent per-worker deny, so a
-user-scope Codex server is still refused with the fix to apply in its config.
+file the gate keeps its refusal. A pane-backed Codex worker instead launches
+with `-c mcp_servers.<name>.enabled=false` for exactly each enabled Hindsight
+server its selected Codex account would load, leaving every other server and
+all user config untouched. The gate verifies the same list on fresh launch,
+relaunch, and the compaction recovery command, and refuses an override that
+names anything other than a configured Hindsight server. A T3 Code or custom
+raw Codex launch takes no such flag, so a Hindsight server there is still
+refused with the fix to apply in its config.
 
 Every fresh launch and relaunch checks the actual leased worktree. A worktree
 missing from an existing shared declaration, or a mapping to another bank, is

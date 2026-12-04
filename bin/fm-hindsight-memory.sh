@@ -12,6 +12,7 @@
 #   fm-hindsight-memory.sh project-seed-check <project>
 #   fm-hindsight-memory.sh project-check <project> <path> <harness> [--offline]
 #   fm-hindsight-memory.sh worker-gate <project> <worktree> <harness> <brief> <context-file> <proof-file>
+#   fm-hindsight-memory.sh codex-mcp-off <project> <worktree>
 #   fm-hindsight-memory.sh worker-verify <project> <harness> <evidence-file> [--since <epoch>]
 #   fm-hindsight-memory.sh secondmate-check <id> [--offline]
 #   fm-hindsight-memory.sh secondmate-verify <id> [--since <epoch>]
@@ -145,6 +146,7 @@ DECL_CADENCE=
 DECL_RETAIN=
 DECL_SEED=
 DECL_PLACEMENT=
+CODEX_MCP_OFF=
 decl_lookup() {
   local subject=$1 records line
   records=$(decl_records) || return 1
@@ -191,7 +193,7 @@ mark_write() {
 host_probe() {
   local path=$1 subject=$2 posture=$3 bank=$4 harnesses=$5 harness=$6 cadence=$7 retain=$8 seed=$9
   shift 9
-  local offline=0 mark=0 home_account=0 account_config account root rc
+  local offline=0 mark=0 home_account=0 account_config account root rc name
   local -a args
   DECL_SUBJECT=$subject
   DECL_POSTURE=$posture
@@ -241,6 +243,9 @@ host_probe() {
   case ",$harnesses," in
     *,codex,*) ! fm_backend_t3code_codex_trusted "$path" "${subject%%:*}" || args+=(--codex-trusted) ;;
   esac
+  if [ "$harness" = codex ]; then
+    for name in $CODEX_MCP_OFF; do args+=(--codex-mcp-off "$name"); done
+  fi
   node "$PROBE" "${args[@]}"
   rc=$?
   [ "$rc" -eq 0 ] || return "$rc"
@@ -354,8 +359,30 @@ publish_native_proof() {
   printf 'mechanism=native-hooks\nbank=%s\nharness=%s\n' "$DECL_BANK" "$harness" >"$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$proof"
 }
 
+# Names, for a declared project, each enabled Hindsight MCP server the selected
+# Codex account would give <worktree>. A pane-backed Codex worker launches with
+# `-c mcp_servers.<name>.enabled=false` for exactly these, and worker-gate
+# verifies the same list through FM_HINDSIGHT_CODEX_MCP_OFF.
+cmd_codex_mcp_off() {
+  local project=$1 worktree=$2 trusted=
+  decl_lookup "project:$project" 2>/dev/null || return 0
+  command -v node >/dev/null 2>&1 || return 0
+  ! fm_backend_t3code_codex_trusted "$worktree" project || trusted=--codex-trusted
+  node "$PROBE" mcp-names "$worktree" codex $trusted 2>/dev/null | sed -n 's/^server //p' | tr '\n' ' ' | sed 's/ $//'
+}
+
 cmd_worker_gate() {
-  local project=$1 worktree=$2 harness=$3 brief=$4 context=$5 proof=$6 rc out
+  local project=$1 worktree=$2 harness=$3 brief=$4 context=$5 proof=$6 rc out name
+  CODEX_MCP_OFF=${FM_HINDSIGHT_CODEX_MCP_OFF:-}
+  for name in $CODEX_MCP_OFF; do
+    case "$name" in
+      *[!A-Za-z0-9_-]*) echo "error: worker launch refused: Codex MCP override name $name is not a plain server name" >&2; return 1 ;;
+    esac
+  done
+  if [ -n "$CODEX_MCP_OFF" ] && [ "$harness" != codex ]; then
+    echo "error: worker launch refused: Codex MCP overrides apply only to a Codex worker" >&2
+    return 1
+  fi
   decl_lookup "project:$project"; rc=$?
   if [ "$rc" -eq 3 ]; then
     # A home that predates the shared declaration keeps its existing workflow
@@ -476,6 +503,7 @@ case "$sub" in
   home-gate) { [ "$#" -ge 1 ] && [ "$#" -le 2 ]; } || usage; cmd_home_gate "$@" ;;
   project-seed-check) [ "$#" -eq 1 ] || usage; cmd_project_seed_check "$1" ;;
   project-check) case "$#:${4:-}" in 3:) cmd_project_check "$@" ;; 4:--offline) cmd_project_check "$@" ;; *) usage ;; esac ;;
+  codex-mcp-off) [ "$#" -eq 2 ] || usage; cmd_codex_mcp_off "$@" ;;
   worker-gate) [ "$#" -eq 6 ] || usage; cmd_worker_gate "$@" ;;
   worker-verify) [ "$#" -ge 3 ] || usage; cmd_worker_verify "$@" ;;
   secondmate-check) case "$#:${2:-}" in 1:) cmd_secondmate_check "$1" ;; 2:--offline) cmd_secondmate_check "$@" ;; *) usage ;; esac ;;
