@@ -190,6 +190,26 @@ test_mcp_retain_exposure() {
   pass 'no Hindsight MCP server is accepted for a non-retaining subject'
 }
 
+# A worker of a dual-harness project loads only its own harness, so the other
+# harness's MCP servers and hooks must not refuse it; coverage still holds.
+test_worker_gate_checks_only_launching_harness() {
+  local w out
+  w=$(new_world worker-harness)
+  declare_ready_project "$w"
+  write_ready_config "$w" 'http://127.0.0.1:1'
+  printf '[mcp_servers.hindsight]\ncommand = "custom-hindsight"\n' >"$w/u/.codex/config.toml"
+  rm -f "$w/u/.codex/hooks.json"
+  out=$(memory "$w" worker-gate repo "$w/wt" claude "$w/repo/readme" "$w/context" "$w/proof" 2>&1) ||
+    fail "a Claude worker was refused for Codex-only MCP and hook config: $out"
+  out=$(memory "$w" project-check repo "$w/wt" claude --offline 2>&1) &&
+    fail 'the declared-project check stopped covering every declared harness'
+  printf 'project:repo posture=recall-only bank=bank-good harnesses=codex cadence=session retain=none seed=off\n' >"$w/h/config/hindsight-memory"
+  out=$(memory "$w" worker-gate repo "$w/wt" claude "$w/repo/readme" "$w/context" "$w/proof" 2>&1) &&
+    fail 'a Claude worker launched for a Codex-only declaration'
+  assert_contains "$out" 'covers only codex' 'undeclared-harness refusal missing'
+  pass 'a worker gate verifies only the launching harness and still enforces declared coverage'
+}
+
 # A pane-backed Codex worker turns off exactly the Hindsight servers of its
 # selected account with per-launch overrides; the gate verifies that same list.
 test_codex_worker_mcp_override_scope() {
@@ -532,6 +552,7 @@ fm_test_run \
   test_exact_worktree_and_strict_recall_only \
   test_same_uid_homes_bind_distinct_profiles \
   test_mcp_retain_exposure \
+  test_worker_gate_checks_only_launching_harness \
   test_codex_worker_mcp_override_scope \
   test_disabled_claude_worker_denies_user_mcp \
   test_tracked_worker_settings_are_not_rewritten \

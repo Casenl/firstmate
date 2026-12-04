@@ -423,7 +423,7 @@ cmd_codex_mcp_off() {
 }
 
 cmd_worker_gate() {
-  local project=$1 worktree=$2 harness=$3 brief=$4 context=$5 proof=$6 rc out name
+  local project=$1 worktree=$2 harness=$3 brief=$4 context=$5 proof=$6 rc out name verified
   CODEX_MCP_OFF=${FM_HINDSIGHT_CODEX_MCP_OFF:-}
   for name in $CODEX_MCP_OFF; do
     case "$name" in
@@ -456,7 +456,9 @@ cmd_worker_gate() {
     ! git -C "$worktree" ls-files --error-unmatch .claude/settings.local.json >/dev/null 2>&1; then
     node "$PROBE" mcp-deny "$worktree" >&2 || return 1
   fi
-  out=$(host_probe "$worktree" "project:$project" "$DECL_POSTURE" "$DECL_BANK" "$DECL_HARNESSES" "$harness" "$DECL_CADENCE" "$DECL_RETAIN" "$DECL_SEED" --offline 2>&1); rc=$?
+  verified=$DECL_HARNESSES
+  case ",$DECL_HARNESSES," in *",$harness,"*) verified=$harness ;; esac
+  out=$(host_probe "$worktree" "project:$project" "$DECL_POSTURE" "$DECL_BANK" "$verified" "$harness" "$DECL_CADENCE" "$DECL_RETAIN" "$DECL_SEED" --offline 2>&1); rc=$?
   if [ "$rc" -ne 0 ]; then
     echo "error: worker launch refused: project:$project memory posture does not match $worktree" >&2
     printf '%s\n' "$out" | grep '^fail \|^error' >&2 || true
