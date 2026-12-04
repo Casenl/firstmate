@@ -358,6 +358,9 @@ test_migration_disabled_and_compaction_evidence() {
     >"$w/events.jsonl"
   out=$(memory "$w" worker-verify repo claude "$w/events.jsonl") || fail "compaction evidence failed: $out"
   assert_contains "$out" 'compacted=1' 'post-compaction evidence was not counted'
+  grep -v retain_disabled "$w/events.jsonl" >"$w/events-no-stop.jsonl"
+  out=$(memory "$w" worker-verify repo claude "$w/events-no-stop.jsonl" 2>&1) && fail 'strict recall-only passed without retain_disabled Stop evidence'
+  assert_contains "$out" 'no retain_disabled Stop evidence recorded yet' 'missing retain_disabled evidence was not named'
   printf '%s\n' '{"ts":"2026-12-03T00:00:04Z","event":"retain_failed","bank":"bank-good"}' >>"$w/events.jsonl"
   out=$(memory "$w" worker-verify repo claude "$w/events.jsonl" 2>&1) && fail 'failed retain attempt passed recall-only verification'
   assert_contains "$out" 'failed memory lifecycle event' 'failed write attempt was not surfaced'

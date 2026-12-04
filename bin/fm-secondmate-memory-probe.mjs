@@ -26,12 +26,13 @@
 //     server counts as Hindsight when its name or definition mentions
 //     hindsight. Anything this file cannot resolve exactly fails instead of
 //     passing.
-//   events <diag-file> <posture> <bank|none> [--since <epoch>]
+//   events <diag-file> <posture> <bank|none> [--since <epoch>] [--strict]
 //     Do the runtime's own structured diagnostic events for this secondmate
 //     prove the posture: injection and successful retains for
 //     recall-and-retain, injection plus retain_disabled Stop evidence and no
-//     write attempt for recall-only, and no memory activity at all for
-//     disabled? Only event counts are printed.
+//     write attempt for recall-only (retain_disabled evidence only with
+//     --strict), and no memory activity at all for disabled? Only event
+//     counts are printed.
 //   mcp-names <home> <claude|codex> [--codex-trusted]
 //     Prints "server <name>" or "plugin <name>" for each Hindsight MCP server
 //     or plugin the config check above would refuse, and nothing else.
@@ -529,8 +530,13 @@ async function checkConfig(args) {
     // Native active subjects always need all three installed lifecycle
     // entrypoints. Even retain=none needs Stop: that hook is where the runtime
     // must prove retention stayed disabled, rather than merely omitting the
-    // verifier's only observation point for write-back.
-    const needed = parentRecall ? [] : ["SessionStart", "UserPromptSubmit", "Stop"];
+    // verifier's only observation point for write-back. The legacy contract
+    // requires Stop only for recall-and-retain.
+    const needed = parentRecall
+      ? []
+      : strict || posture === "recall-and-retain"
+        ? ["SessionStart", "UserPromptSubmit", "Stop"]
+        : ["SessionStart", "UserPromptSubmit"];
     const missing = needed.filter((e) => !hooks.events.includes(e));
     if (parentRecall) ok("hooks " + h, "pane worker uses deterministic parent recall because Codex hooks are disabled at launch");
     else if (hooks.error) fail("hooks " + h, hooks.path + " is " + hooks.error);
@@ -674,6 +680,7 @@ const SEEDING = new Set(["seed_started", "survey_refresh", "deepen_started", "de
 function checkEvents(args) {
   const [path, posture, bank, ...rest] = args;
   if (!path || !posture || !bank) usage("events needs <diag-file> <posture> <bank|none>");
+  const strict = rest.includes("--strict");
   let since = 0;
   const i = rest.indexOf("--since");
   if (i >= 0) {
@@ -730,7 +737,7 @@ function checkEvents(args) {
   if (!counts.injection) fail("injection", "no recall injection recorded yet");
   if (posture === "recall-and-retain" && !counts.retainOk) fail("retain", "no successful retain recorded yet; finish one turn so the Stop hook runs");
   if (posture === "recall-only" && counts.retainOk) fail("retain", counts.retainOk + " retains recorded for a recall-only secondmate");
-  if (posture === "recall-only" && !counts.retainDisabled) fail("retain", "no retain_disabled Stop evidence recorded yet");
+  if (strict && posture === "recall-only" && !counts.retainDisabled) fail("retain", "no retain_disabled Stop evidence recorded yet");
   if (posture === "recall-only" && counts.seed) fail("seed", counts.seed + " seed or deepen writes recorded for a recall-only secondmate");
   finish();
 }

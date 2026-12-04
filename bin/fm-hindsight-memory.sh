@@ -489,7 +489,7 @@ cmd_worker_verify() {
     echo "ok evidence: read-only parent recall reached declared bank $DECL_BANK"
     echo "verdict pass"
   else
-    node "$PROBE" events "$evidence" "$DECL_POSTURE" "$DECL_BANK" "$@"
+    node "$PROBE" events "$evidence" "$DECL_POSTURE" "$DECL_BANK" --strict "$@"
   fi
 }
 
@@ -543,7 +543,7 @@ cmd_host_events() {
   local path=$1 posture=$2 bank=$3
   shift 3
   [ -f "$path/$MARK_SUBDIR/declaration" ] || { probe_fail launch "subject has not launched under its declaration"; return 1; }
-  node "$PROBE" events "$path/$MARK_SUBDIR/diag.jsonl" "$posture" "$bank" "$@"
+  node "$PROBE" events "$path/$MARK_SUBDIR/diag.jsonl" "$posture" "$bank" --strict "$@"
 }
 
 [ "$#" -ge 1 ] || usage

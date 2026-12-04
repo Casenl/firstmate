@@ -375,6 +375,18 @@ test_verify_events() {
     "{\"ts\":\"2026-12-03T10:00:01Z\",\"harness\":\"claude-code\",\"event\":\"inject_recall\",\"count\":1,$q}" \
     "{\"ts\":\"2026-12-03T10:00:09Z\",\"harness\":\"claude-code\",\"event\":\"retain_disabled\",\"bank\":\"bank-good\",$s}"
   mem "$w" verify mate >/dev/null || fail "recall-only rejected injection with retain disabled"
+  write_events "$w" \
+    '{"ts":"2026-12-03T10:00:00Z","harness":"claude-code","event":"session_start","bank":"bank-good"}' \
+    "{\"ts\":\"2026-12-03T10:00:01Z\",\"harness\":\"claude-code\",\"event\":\"inject_recall\",\"count\":1,$q}"
+  out=$(mem "$w" verify mate) || fail "legacy recall-only verify required retain_disabled evidence: $out"
+  register_hooks "$w/u" claude SessionStart UserPromptSubmit
+  out=$(mem "$w" check mate --offline) || fail "legacy recall-only check required a Stop hook: $out"
+  assert_contains "$out" 'ok hooks claude: SessionStart, UserPromptSubmit registered' "legacy recall-only hooks not proven"
+  register_hooks "$w/u" claude
+  write_events "$w" \
+    '{"ts":"2026-12-03T10:00:00Z","harness":"claude-code","event":"session_start","bank":"bank-good"}' \
+    "{\"ts\":\"2026-12-03T10:00:01Z\",\"harness\":\"claude-code\",\"event\":\"inject_recall\",\"count\":1,$q}" \
+    "{\"ts\":\"2026-12-03T10:00:09Z\",\"harness\":\"claude-code\",\"event\":\"retain_disabled\",\"bank\":\"bank-good\",$s}"
   printf '%s\n' "{\"ts\":\"2026-12-03T10:00:10Z\",\"harness\":\"claude-code\",\"event\":\"retain_ok\",$s}" >>"$w/m/state/hindsight-memory/diag.jsonl"
   out=$(mem "$w" verify mate) && fail "recall-only accepted a retain"
   assert_contains "$out" 'retains recorded for a recall-only secondmate' "retain under recall-only not named"
