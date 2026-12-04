@@ -524,7 +524,7 @@ cmd_secondmate_gate() {
   [ "$DECL_PLACEMENT" != local ] || bind_profile "$ROUTE_HOME/config" || return 1
   out=$(on_host "$id" host-probe "$ROUTE_HOME" "secondmate:$id" "$DECL_POSTURE" "$DECL_BANK" "$DECL_HARNESSES" "$harness" "$DECL_CADENCE" "$DECL_RETAIN" "$DECL_SEED" "${extra[@]}" 2>&1); rc=$?
   [ "$rc" -ne 0 ] || return 0
-  echo "error: secondmate $id launch refused: its declared Hindsight posture is not what its host would run ($DOC#check-before-launch)" >&2
+  echo "error: secondmate $id launch refused: its declared Hindsight posture is not what its host would run ($DOC#configure-a-host)" >&2
   printf '%s\n' "$out" | sed -n '1,20p' >&2
   [ "$rc" -ne 255 ] || return 255
   return 1

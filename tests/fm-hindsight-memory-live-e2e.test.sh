@@ -63,18 +63,18 @@ exercise_harness() { # <claude|codex> <diagnostic-harness>
   run_event "$prefix-hook.js" \
     "{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"$session\",\"cwd\":\"$ROOT\",\"prompt\":\"tokenless lifecycle fixture two\"}" "$prefix-prompt-two"
 
-  jq -e --arg harness "$diag_harness" --arg bank "$BANK" '
+  jq -n -e --arg harness "$diag_harness" --arg bank "$BANK" '
     [inputs | select(.harness == $harness and .event == "session_start" and .bank == $bank)] | length >= 1
-  ' /dev/null "$DIAG" >/dev/null || fail "$prefix recorded no SessionStart on $BANK"
-  jq -e --arg harness "$diag_harness" '
+  ' "$DIAG" >/dev/null || fail "$prefix recorded no SessionStart on $BANK"
+  jq -n -e --arg harness "$diag_harness" '
     [inputs | select(.harness == $harness and .event == "session_compacted")] | length >= 1
-  ' /dev/null "$DIAG" >/dev/null || fail "$prefix recorded no compact lifecycle event"
-  jq -e --arg harness "$diag_harness" '
+  ' "$DIAG" >/dev/null || fail "$prefix recorded no compact lifecycle event"
+  jq -n -e --arg harness "$diag_harness" '
     [inputs | select(.harness == $harness and .event == "inject_recall")] | length >= 2
-  ' /dev/null "$DIAG" >/dev/null || fail "$prefix did not reinject recall after compaction"
-  jq -e --arg harness "$diag_harness" '
+  ' "$DIAG" >/dev/null || fail "$prefix did not reinject recall after compaction"
+  jq -n -e --arg harness "$diag_harness" '
     [inputs | select(.harness == $harness and .event == "retain_disabled")] | length >= 1
-  ' /dev/null "$DIAG" >/dev/null || fail "$prefix Stop did not prove retention disabled"
+  ' "$DIAG" >/dev/null || fail "$prefix Stop did not prove retention disabled"
 }
 
 exercise_harness claude claude-code
