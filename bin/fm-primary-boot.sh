@@ -71,8 +71,13 @@ gate_hindsight_memory() {
     echo "refused: the home does not satisfy its declared Hindsight memory posture" >&2
     return 1
   fi
+  # Launch with the profile the gate verified (config/hindsight-profile).
+  HINDSIGHT_CONFIG=$("$FM_HOME/bin/fm-hindsight-memory.sh" profile) || {
+    echo "refused: the home's Hindsight profile cannot be resolved" >&2
+    return 1
+  }
   HINDSIGHT_DIAG_FILE="$STATE/hindsight-memory/diag.jsonl"
-  export HINDSIGHT_DIAG_FILE
+  export HINDSIGHT_CONFIG HINDSIGHT_DIAG_FILE
 }
 
 if [ "$pane_mode" = 1 ]; then

@@ -65,6 +65,10 @@ For every active subject:
 - install the native runtime under `~/.hindsight/coding-agents` with its exact
   `SessionStart`, `UserPromptSubmit`, and `Stop` hook scripts registered for the
   declared Claude or Codex harness;
+- when several homes share one Unix account and need different banks, keep a
+  separate profile per home and name it in that home's
+  [`config/hindsight-profile`](configuration.md#per-home-hindsight-profile-confighindsight-profile);
+  gates and launches then read that profile instead of the shared default;
 - map the subject's exact home or repository path to the exact declared bank in
   the runtime's `mapPathToBank`; worktree resolution must map a worker's leased
   copy back to that repository;

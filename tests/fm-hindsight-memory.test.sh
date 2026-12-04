@@ -44,7 +44,7 @@ new_world() { # <name>
 memory() { # <world> <args...>
   local w=$1
   shift
-  HOME="$w/u" CLAUDE_CONFIG_DIR="${TEST_CLAUDE_CONFIG_DIR:-}" CODEX_HOME= HINDSIGHT_CONFIG= \
+  HOME="$w/u" CLAUDE_CONFIG_DIR="${TEST_CLAUDE_CONFIG_DIR:-}" CODEX_HOME='' HINDSIGHT_CONFIG='' \
     FM_HOME="$w/h" "$ROOT/bin/fm-hindsight-memory.sh" "$@"
 }
 
@@ -129,6 +129,46 @@ test_exact_worktree_and_strict_recall_only() {
   assert_contains "$out" 'declared bank-good' 'wrong-bank refusal omitted the declaration'
   assert_not_contains "$out" "$TOKEN" 'strict verifier printed a credential'
   pass 'the actual worktree must resolve to the exact bank with every recall-only write path disabled'
+}
+
+test_same_uid_homes_bind_distinct_profiles() {
+  local w out h default_before
+  w=$(new_world profiles)
+  write_ready_config "$w" 'http://127.0.0.1:1'
+  default_before=$(cat "$w/u/.hindsight/coding-agent.json")
+  mkdir -p "$w/profiles"
+  for h in a b; do
+    sed "s/bank-good/bank-$h/" "$w/u/.hindsight/coding-agent.json" >"$w/profiles/$h.json"
+    mkdir -p "$w/home-$h/config"
+    printf 'project:repo posture=recall-only bank=bank-%s harnesses=claude,codex cadence=session retain=none seed=off\n' "$h" \
+      >"$w/home-$h/config/hindsight-memory"
+    printf '%s\n' "$w/profiles/$h.json" >"$w/home-$h/config/hindsight-profile"
+  done
+  for h in a b; do
+    out=$(HOME="$w/u" CLAUDE_CONFIG_DIR='' CODEX_HOME='' HINDSIGHT_CONFIG='' FM_HOME="$w/home-$h" \
+      "$ROOT/bin/fm-hindsight-memory.sh" project-check repo "$w/wt" claude --offline 2>&1) ||
+      fail "home $h did not verify against its own profile: $out"
+    assert_contains "$out" "ok bank claude: bank-$h via mapPathToBank" "home $h did not resolve its own bank"
+    assert_not_contains "$out" "$TOKEN" 'profile binding printed a credential'
+    out=$(HOME="$w/u" HINDSIGHT_CONFIG='' FM_HOME="$w/home-$h" "$ROOT/bin/fm-hindsight-memory.sh" profile) ||
+      fail "home $h profile did not resolve"
+    assert_equals "$w/profiles/$h.json" "$out" "home $h did not bind its declared profile"
+  done
+  printf '%s\n' "$w/profiles/b.json" >"$w/home-a/config/hindsight-profile"
+  out=$(HOME="$w/u" CLAUDE_CONFIG_DIR='' CODEX_HOME='' HINDSIGHT_CONFIG='' FM_HOME="$w/home-a" \
+    "$ROOT/bin/fm-hindsight-memory.sh" project-check repo "$w/wt" claude --offline 2>&1) &&
+    fail 'a home verified against another home profile'
+  assert_contains "$out" 'declared bank-a' 'cross-home profile refusal omitted the declaration'
+  for bad in "$w/profiles/missing.json" 'profiles/a.json'; do
+    printf '%s\n' "$bad" >"$w/home-a/config/hindsight-profile"
+    out=$(HOME="$w/u" HINDSIGHT_CONFIG='' FM_HOME="$w/home-a" "$ROOT/bin/fm-hindsight-memory.sh" profile 2>&1) &&
+      fail "an unresolvable profile binding was accepted: $bad"
+    assert_contains "$out" 'config/hindsight-profile' 'unresolvable profile refusal did not name the binding'
+    HOME="$w/u" HINDSIGHT_CONFIG='' FM_HOME="$w/home-a" "$ROOT/bin/fm-hindsight-memory.sh" \
+      project-check repo "$w/wt" claude --offline >/dev/null 2>&1 && fail "a gate ran with an unresolvable profile: $bad"
+  done
+  assert_equals "$default_before" "$(cat "$w/u/.hindsight/coding-agent.json")" 'the shared default profile was modified'
+  pass 'homes under one Unix account bind distinct declared profiles and banks and refuse an unresolvable binding'
 }
 
 test_mcp_retain_exposure() {
@@ -349,7 +389,7 @@ test_inherited_change_is_regated() {
   rm -f "$w/u/.codex/hooks.json"
   printf '%s\n' "$w/account" >"$w/home/config/secondmate-accounts/mate/claude-account"
   write_ready_config "$w" 'http://127.0.0.1:1' '' "$w/u" "$child"
-  out=$(HOME="$w/u" CLAUDE_CONFIG_DIR='' CODEX_HOME= FM_HOME="$w/home" FM_ROOT_OVERRIDE="$ROOT" FM_INHERITABLE_CONFIG=hindsight-memory \
+  out=$(HOME="$w/u" CLAUDE_CONFIG_DIR='' CODEX_HOME='' FM_HOME="$w/home" FM_ROOT_OVERRIDE="$ROOT" FM_INHERITABLE_CONFIG=hindsight-memory \
     "$ROOT/bin/fm-config-push.sh" 2>&1)
   rc=$?
   expect_code 1 "$rc" 'inherited declaration gate on the selected account'
@@ -359,7 +399,7 @@ test_inherited_change_is_regated() {
   printf '{}\n' >"$w/account/settings.json"
   printf 'secondmate:mate posture=disabled bank=none harnesses=none cadence=none retain=none seed=off placement=local\n\n' \
     >"$w/home/config/hindsight-memory"
-  out=$(HOME="$w/u" CLAUDE_CONFIG_DIR='' CODEX_HOME= FM_HOME="$w/home" FM_ROOT_OVERRIDE="$ROOT" FM_INHERITABLE_CONFIG=hindsight-memory \
+  out=$(HOME="$w/u" CLAUDE_CONFIG_DIR='' CODEX_HOME='' FM_HOME="$w/home" FM_ROOT_OVERRIDE="$ROOT" FM_INHERITABLE_CONFIG=hindsight-memory \
     "$ROOT/bin/fm-config-push.sh" 2>&1) || fail "inherited declaration with an inert selected account failed: $out"
   assert_contains "$out" 'hindsight-memory: checked' 'passing regate was not reported'
   assert_grep 'subject=secondmate:mate posture=disabled' "$child/state/hindsight-memory/declaration" \
@@ -411,15 +451,25 @@ if (!s.hooks || !s.hooks.UserPromptSubmit) throw new Error("busy hooks missing")
 
   spawn_case spawn-claude-active claude "$id"
   write_ready_config "$TMP_ROOT/spawn-claude-active" 'http://127.0.0.1:1' '' "$SPAWN_HOME/user-home" "$SPAWN_PROJ"
+  # The gate passes only through the home's bound profile; the default is gone.
+  mv "$SPAWN_HOME/user-home/.hindsight/coding-agent.json" "$TMP_ROOT/spawn-claude-active/profile.json"
+  printf '%s\n' "$TMP_ROOT/spawn-claude-active/profile.json" >"$SPAWN_HOME/config/hindsight-profile"
   out=$(run_spawn_case "$id") || fail "recall-only Claude worker did not launch: $out"
-  printf '#!/bin/sh\nprintf "%%s\\n" "${HINDSIGHT_DIAG_FILE-unset}"\n' >"$SPAWN_FAKEBIN/claude"
+  assert_not_contains "$(cat "$SPAWN_LAUNCH_LOG" "$SPAWN_PANE_LOG")" "$TOKEN" 'the launch exposed a Hindsight credential'
+  cat >"$SPAWN_FAKEBIN/claude" <<'FAKE'
+#!/bin/sh
+printf '%s\n' "${HINDSIGHT_DIAG_FILE-unset}"
+printf '%s\n' "${HINDSIGHT_CONFIG-unset}" >&2
+FAKE
   chmod +x "$SPAWN_FAKEBIN/claude"
   seen=$(env -i HOME="$TMP_ROOT/pane-home" PATH="$SPAWN_FAKEBIN:$PATH" TERM=xterm TMUX=synthetic-pane \
     /bin/sh -c "$(grep '^export ' "$SPAWN_PANE_LOG")
-$(cat "$SPAWN_LAUNCH_LOG")") || fail 'the emitted Claude launch failed to run'
+$(cat "$SPAWN_LAUNCH_LOG")" 2>"$TMP_ROOT/spawn-claude-active/profile.seen") || fail 'the emitted Claude launch failed to run'
   want="$(cd "$SPAWN_HOME/state" && pwd -P)/$id.hindsight-diag.jsonl"
   assert_equals "$want" "$seen" 'the Claude worker process did not inherit its task-scoped diagnostic file'
-  pass 'a Claude worker process inherits its task-scoped diagnostics and keeps a per-worker MCP deny'
+  assert_equals "$TMP_ROOT/spawn-claude-active/profile.json" "$(cat "$TMP_ROOT/spawn-claude-active/profile.seen")" \
+    'the Claude worker process did not inherit the profile its gate verified'
+  pass 'a Claude worker process inherits its task-scoped diagnostics and verified profile and keeps a per-worker MCP deny'
 }
 
 test_codex_worker_launch_disables_hindsight_mcp() {
@@ -431,7 +481,10 @@ test_codex_worker_launch_disables_hindsight_mcp() {
   printf '[mcp_servers.hindsight]\ncommand = "hindsight-mcp"\n\n[mcp_servers.docs]\ncommand = "docs-mcp"\n' \
     >"$SPAWN_HOME/user-home/.codex/config.toml"
   out=$(run_spawn_case "$id") || fail "disabled Codex worker with a user-scope Hindsight server did not launch: $out"
-  printf '#!/bin/sh\nfor a in "$@"; do printf "%%s\\n" "$a"; done\n' >"$SPAWN_FAKEBIN/codex"
+  cat >"$SPAWN_FAKEBIN/codex" <<'FAKE'
+#!/bin/sh
+for a in "$@"; do printf '%s\n' "$a"; done
+FAKE
   chmod +x "$SPAWN_FAKEBIN/codex"
   args=$(env -i HOME="$TMP_ROOT/pane-home" PATH="$SPAWN_FAKEBIN:$PATH" TERM=xterm TMUX=synthetic-pane \
     /bin/sh -c "$(grep '^export ' "$SPAWN_PANE_LOG")
@@ -474,6 +527,7 @@ test_codex_worker_recall_and_recovery() {
 fm_test_run \
   test_schema_and_explicit_intake \
   test_exact_worktree_and_strict_recall_only \
+  test_same_uid_homes_bind_distinct_profiles \
   test_mcp_retain_exposure \
   test_codex_worker_mcp_override_scope \
   test_disabled_claude_worker_denies_user_mcp \

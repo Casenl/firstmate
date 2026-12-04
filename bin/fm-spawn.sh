@@ -6381,6 +6381,7 @@ STATE_REAL=$(cd "$STATE" && pwd -P)
 HINDSIGHT_CONTEXT=
 HINDSIGHT_PROOF=
 HINDSIGHT_CODEX_MCP_OFF=
+HINDSIGHT_PROFILE=
 if [ "$KIND" != secondmate ]; then
   HINDSIGHT_CONTEXT="$STATE_REAL/$ID.hindsight-context.md"
   HINDSIGHT_PROOF="$STATE_REAL/$ID.hindsight-proof"
@@ -6413,6 +6414,17 @@ if [ "$KIND" != secondmate ]; then
     "$SOURCE_BRIEF" "$HINDSIGHT_CONTEXT" "$HINDSIGHT_PROOF"; then
     rm -f -- "$HINDSIGHT_CONTEXT" "$HINDSIGHT_PROOF"
     exit 1
+  fi
+  # A declared home launches the worker with the very profile the gate read
+  # (config/hindsight-profile, else the caller's HINDSIGHT_CONFIG or the runtime
+  # default), so two homes under one Unix account keep their own banks.
+  if [ -e "$CONFIG/hindsight-memory" ] || [ -L "$CONFIG/hindsight-memory" ]; then
+    HINDSIGHT_PROFILE=$(FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
+      "$SCRIPT_DIR/fm-hindsight-memory.sh" profile) || {
+      rm -f -- "$HINDSIGHT_CONTEXT" "$HINDSIGHT_PROOF"
+      echo "error: worker launch refused: this home's Hindsight profile cannot be resolved" >&2
+      exit 1
+    }
   fi
   HINDSIGHT_RECOVERY=
   if [ -f "$HINDSIGHT_PROOF" ] && grep -qx 'mechanism=parent-recall' "$HINDSIGHT_PROOF"; then
@@ -7920,8 +7932,15 @@ if [ "$KIND" = secondmate ]; then
   # A home whose declared memory posture passed its gate records the native
   # runtime's diagnostic events in its own file, so
   # bin/fm-hindsight-memory.sh secondmate-verify can attribute them to this home.
+  # It also runs with the profile its gate verified: the secondmate home's own
+  # config/hindsight-profile, else the caller's binding or the runtime default.
   if [ -f "${SM_MEMORY_MARK:-}" ] && [ ! -L "${SM_MEMORY_MARK:-}" ]; then
-    LAUNCH="HINDSIGHT_DIAG_FILE=$(shell_quote "$PROJ_ABS/state/hindsight-memory/diag.jsonl") $LAUNCH"
+    HINDSIGHT_PROFILE=$(FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
+      "$SCRIPT_DIR/fm-hindsight-memory.sh" profile "$PROJ_ABS") || {
+      echo "error: secondmate $ID launch refused: its Hindsight profile cannot be resolved" >&2
+      exit 1
+    }
+    LAUNCH="HINDSIGHT_CONFIG=$(shell_quote "$HINDSIGHT_PROFILE") HINDSIGHT_DIAG_FILE=$(shell_quote "$PROJ_ABS/state/hindsight-memory/diag.jsonl") $LAUNCH"
   fi
 else
   # A ship or scout works for the active home itself.
@@ -7935,6 +7954,7 @@ else
     grep -qx 'mechanism=native-hooks' "$HINDSIGHT_PROOF"; then
     LAUNCH="export HINDSIGHT_DIAG_FILE=$(shell_quote "$STATE_REAL/$ID.hindsight-diag.jsonl"); $LAUNCH"
   fi
+  [ -z "$HINDSIGHT_PROFILE" ] || LAUNCH="export HINDSIGHT_CONFIG=$(shell_quote "$HINDSIGHT_PROFILE"); $LAUNCH"
 fi
 # Implement the launch-delivery contract in this script's header. The full
 # home-identity hash isolates equal task ids across homes, and the spawn token in
@@ -8096,7 +8116,10 @@ if [ "$BACKEND" = t3code ]; then
     T3CODE_ENV+=("TRACEPARENT=$SPAWN_TRACEPARENT")
   fi
   if [ "$KIND" = secondmate ] && [ -f "${SM_MEMORY_MARK:-}" ] && [ ! -L "${SM_MEMORY_MARK:-}" ]; then
-    T3CODE_ENV+=("HINDSIGHT_DIAG_FILE=$PROJ_ABS/state/hindsight-memory/diag.jsonl")
+    T3CODE_ENV+=("HINDSIGHT_CONFIG=$HINDSIGHT_PROFILE" "HINDSIGHT_DIAG_FILE=$PROJ_ABS/state/hindsight-memory/diag.jsonl")
+  fi
+  if { [ "$KIND" = ship ] || [ "$KIND" = scout ]; } && [ -n "$HINDSIGHT_PROFILE" ]; then
+    T3CODE_ENV+=("HINDSIGHT_CONFIG=$HINDSIGHT_PROFILE")
   fi
   if { [ "$KIND" = ship ] || [ "$KIND" = scout ]; } && [ -n "${HINDSIGHT_PROOF:-}" ] && [ -f "$HINDSIGHT_PROOF" ] &&
     grep -qx 'mechanism=native-hooks' "$HINDSIGHT_PROOF"; then

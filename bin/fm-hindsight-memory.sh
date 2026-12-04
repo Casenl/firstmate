@@ -5,6 +5,7 @@
 #
 # Usage:
 #   fm-hindsight-memory.sh validate
+#   fm-hindsight-memory.sh profile [<home>]
 #   fm-hindsight-memory.sh status
 #   fm-hindsight-memory.sh show <home|project:id|secondmate:id>
 #   fm-hindsight-memory.sh home-check [--offline]
@@ -44,6 +45,16 @@
 # legacy config/secondmate-memory file remains supported only while this file is
 # absent, through bin/fm-secondmate-memory.sh; both files together are refused.
 #
+# config/hindsight-profile is optional, host-local, and never inherited. Its one
+# line is the absolute path of an existing native runtime profile (the file the
+# runtime reads through HINDSIGHT_CONFIG). It lets homes that share one Unix
+# account bind distinct profiles, and so distinct banks, without touching the
+# default ~/.hindsight/coding-agent.json. Every subcommand binds HINDSIGHT_CONFIG
+# from the subject home's file before it verifies anything; without the file the
+# caller's HINDSIGHT_CONFIG, else the runtime default, applies. `profile` prints
+# the bound path so fm-spawn and fm-primary-boot export the same profile into the
+# launched harness. A malformed file or a missing profile refuses.
+#
 # Nothing here installs or updates Hindsight, edits its config, displays a
 # credential, invents a bank, or calls a write endpoint. Parent recall calls
 # only /memories/recall and records a credential-free proof. Exit 0 pass, 1
@@ -70,8 +81,48 @@ PROBE="$SCRIPT_DIR/fm-secondmate-memory-probe.mjs"
 . "$SCRIPT_DIR/backends/t3code.sh"
 
 usage() {
-  sed -n '6,20p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '6,21p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
+}
+
+AMBIENT_HINDSIGHT_CONFIG=${HINDSIGHT_CONFIG-}
+AMBIENT_HINDSIGHT_CONFIG_SET=${HINDSIGHT_CONFIG+1}
+
+# bind_profile <config-dir>: export HINDSIGHT_CONFIG for the home owning
+# <config-dir>, restoring the caller's binding when it declares no profile.
+bind_profile() {
+  local file="$1/hindsight-profile" lines path
+  if [ ! -e "$file" ] && [ ! -L "$file" ]; then
+    if [ -n "$AMBIENT_HINDSIGHT_CONFIG_SET" ]; then
+      export HINDSIGHT_CONFIG="$AMBIENT_HINDSIGHT_CONFIG"
+    else
+      unset HINDSIGHT_CONFIG
+    fi
+    return 0
+  fi
+  if [ -L "$file" ] || [ ! -f "$file" ] || [ ! -r "$file" ]; then
+    echo "error: config/hindsight-profile must be a readable regular file: $file" >&2
+    return 1
+  fi
+  lines=$(LC_ALL=C awk 'NF { n++ } END { print n + 0 }' "$file")
+  IFS= read -r path <"$file" || [ -n "$path" ]
+  if [ "$lines" != 1 ] || [ -z "$path" ] || LC_ALL=C printf '%s' "$path" | LC_ALL=C grep -q '[[:cntrl:]]'; then
+    echo "error: config/hindsight-profile must hold exactly one absolute profile path: $file" >&2
+    return 1
+  fi
+  case "$path" in /*) ;; *) echo "error: config/hindsight-profile must hold an absolute path: $file" >&2; return 1 ;; esac
+  if [ ! -f "$path" ] || [ ! -r "$path" ]; then
+    echo "error: the Hindsight profile named by $file is not a readable file on this host" >&2
+    return 1
+  fi
+  export HINDSIGHT_CONFIG="$path"
+}
+
+cmd_profile() {
+  local config=$CONFIG
+  [ -z "${1:-}" ] || config="$1/config"
+  bind_profile "$config" || return 1
+  printf '%s\n' "${HINDSIGHT_CONFIG:-$HOME/.hindsight/coding-agent.json}"
 }
 
 decl_records() {
@@ -451,6 +502,7 @@ cmd_secondmate_check() {
   harness=$("$SCRIPT_DIR/fm-harness.sh" secondmate "$id") || return 1
   [ -z "$offline" ] || extra+=(--offline)
   [ "$DECL_PLACEMENT" != remote ] || extra+=(--home-account)
+  [ "$DECL_PLACEMENT" != local ] || bind_profile "$ROUTE_HOME/config" || return 1
   on_host "$id" host-probe "$ROUTE_HOME" "secondmate:$id" "$DECL_POSTURE" "$DECL_BANK" "$DECL_HARNESSES" "$harness" "$DECL_CADENCE" "$DECL_RETAIN" "$DECL_SEED" ${extra[@]+"${extra[@]}"}
 }
 
@@ -469,6 +521,7 @@ cmd_secondmate_gate() {
   if [ "$rc" -eq 3 ]; then echo "error: secondmate $id launch refused: no secondmate:$id declaration in config/hindsight-memory" >&2; return 1; fi
   [ "$rc" -eq 0 ] || return 1
   [ "$DECL_PLACEMENT" != remote ] || extra+=(--home-account)
+  [ "$DECL_PLACEMENT" != local ] || bind_profile "$ROUTE_HOME/config" || return 1
   out=$(on_host "$id" host-probe "$ROUTE_HOME" "secondmate:$id" "$DECL_POSTURE" "$DECL_BANK" "$DECL_HARNESSES" "$harness" "$DECL_CADENCE" "$DECL_RETAIN" "$DECL_SEED" "${extra[@]}" 2>&1); rc=$?
   [ "$rc" -ne 0 ] || return 0
   echo "error: secondmate $id launch refused: its declared Hindsight posture is not what its host would run ($DOC#check-before-launch)" >&2
@@ -495,7 +548,9 @@ cmd_host_events() {
 
 [ "$#" -ge 1 ] || usage
 sub=$1; shift
+[ "$sub" = profile ] || bind_profile "$CONFIG" || exit 1
 case "$sub" in
+  profile) [ "$#" -le 1 ] || usage; cmd_profile "$@" ;;
   validate) [ "$#" -eq 0 ] || usage; cmd_validate ;;
   status) [ "$#" -eq 0 ] || usage; cmd_status ;;
   show) [ "$#" -eq 1 ] || usage; cmd_show "$1" ;;

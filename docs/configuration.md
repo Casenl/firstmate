@@ -1594,6 +1594,20 @@ projects and secondmates require an explicit line before intake or seed.
 `config/secondmate-memory` is a legacy compatibility input only while the shared
 file is absent; both files together are refused.
 
+### Per-home Hindsight profile (config/hindsight-profile)
+
+Homes that share one Unix account can still use distinct Hindsight banks. The
+optional, gitignored `config/hindsight-profile` holds one line: the absolute
+path of an existing native runtime profile on this host. Firstmate binds it as
+`HINDSIGHT_CONFIG` for that home's gates and exports the same path into the
+home's pane and T3 Code Claude and Codex launches, relaunches, and primary boot
+recovery, so the launched runtime reads the profile the gate verified. Without
+the file, the caller's `HINDSIGHT_CONFIG`, else `~/.hindsight/coding-agent.json`,
+applies. The file is host-local and never inherited: a secondmate home binds its
+own. Firstmate never reads, copies, or prints the profile's credential, and
+never edits any profile. A malformed file, a relative path, or a profile that is
+not a readable file refuses every gate and launch for that home.
+
 ## Harness support
 
 claude, codex, opencode, pi, pi-signed, grok, kimi, cursor, and omp are empirically verified for crewmate and secondmate launches; gemini is verified for crewmate and scout launches only, and [README requirements](../README.md#requirements) own the set supported for the primary session.
