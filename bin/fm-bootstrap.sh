@@ -727,6 +727,9 @@ secondmate_sync() {
       else
         memory_out=$(fm_run_timed "$left" "$SCRIPT_DIR/fm-on.sh" "$id" fm-hindsight-memory.sh home-gate "$harness" "$_home" 2>&1) || memory_rc=$?
       fi
+      if [ "$memory_rc" -eq 3 ] && printf '%s\n' "$inherit_out" | grep -qx 'removed: config/hindsight-memory'; then
+        memory_rc=0
+      fi
       if [ "$memory_rc" -ne 0 ]; then
         echo "SECONDMATE_SYNC: secondmate $id: skipped: remote Hindsight memory check failed on $remote_host: $(first_line "$memory_out")"
         converged=0

@@ -168,7 +168,9 @@ while IFS='|' read -r id home _window meta; do
       fi
       memory_rc=0
       memory_out=$(FM_HOME="$FM_HOME" "$SCRIPT_DIR/fm-on.sh" "$id" fm-hindsight-memory.sh home-gate "$harness" "$home" 2>&1) || memory_rc=$?
-      if [ "$memory_rc" -ne 0 ]; then
+      if [ "$memory_rc" -eq 3 ] && printf '%s\n' "$remote_out" | grep -qx 'removed: config/hindsight-memory'; then
+        printf '  hindsight-memory: declaration removed\n'
+      elif [ "$memory_rc" -ne 0 ]; then
         printf '  hindsight-memory: check failed after inheritance\n'
         [ -z "$memory_out" ] || printf '%s\n' "$memory_out" | sed 's/^/    /'
         remote_rc=1
