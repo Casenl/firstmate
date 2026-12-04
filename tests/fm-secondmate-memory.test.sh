@@ -355,6 +355,13 @@ test_verify_events() {
   assert_contains "$out" 'session_start=1 declared_bank=1 other_bank=0 injection=1 retain_ok=1' "counts missing"
   assert_not_contains "$out" 'PRIVATE PROMPT TEXT' "verify printed a prompt"
   assert_not_contains "$out" 'sess-0123456789' "verify printed a session id"
+  write_events "$w" \
+    '{"ts":"2026-12-03T10:00:00Z","harness":"claude-code","event":"session_start","bank":"bank-good"}' \
+    "{\"ts\":\"2026-12-03T10:00:01Z\",\"harness\":\"claude-code\",\"event\":\"inject_recall\",\"count\":1,$q}" \
+    '{"ts":"2026-12-03T10:00:05Z","harness":"claude-code","event":"retain_failed","bank":"bank-good"}' \
+    "{\"ts\":\"2026-12-03T10:00:09Z\",\"harness\":\"claude-code\",\"event\":\"retain_ok\",$s}"
+  out=$(mem "$w" verify mate) || fail "legacy verify stayed red after a transient failure and a later retain: $out"
+  assert_contains "$out" 'failures=1' "transient failure was not reported"
   out=$(mem "$w" verify mate --since 1796300000) && fail "verify passed with no events after --since"
   assert_contains "$out" 'total=0' "--since did not filter"
   write_events "$w" \

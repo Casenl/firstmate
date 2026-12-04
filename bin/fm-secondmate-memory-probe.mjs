@@ -732,7 +732,7 @@ function checkEvents(args) {
     finish();
   }
   if (counts.otherBank) fail("bank", counts.otherBank + " events name a bank other than " + bank);
-  if (counts.failures) fail("runtime", counts.failures + " failed memory lifecycle event(s) recorded");
+  if (strict && counts.failures) fail("runtime", counts.failures + " failed memory lifecycle event(s) recorded");
   if (!counts.ownBank) fail("session", "no session started on bank " + bank + " yet; start or relaunch the secondmate and give it one prompt");
   if (!counts.injection) fail("injection", "no recall injection recorded yet");
   if (posture === "recall-and-retain" && !counts.retainOk) fail("retain", "no successful retain recorded yet; finish one turn so the Stop hook runs");
