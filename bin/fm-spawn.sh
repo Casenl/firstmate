@@ -34,6 +34,12 @@
 #   bin/fm-herdr-lab.sh or a listed Herdr session/server lifecycle command must
 #   carry the Herdr isolation contract emitted by bin/fm-brief.sh --herdr-lab;
 #   the refusal names the first such match.
+#   A ship or scout brief that records "Operation contract: open-ended"
+#   (bin/fm-brief.sh --open-ended) is refused unless it carries exactly one valid
+#   Operation budget line and one Operation expiry outcome line, and a fixed
+#   deadline must still lie ahead except on a relaunch; a bounded brief and a
+#   brief from before the contract launch unchanged. bin/fm-dod-lib.sh owns the
+#   contract.
 #   Every ship or scout spawn renders `launch-brief.md`; for a no-mistakes ship
 #   it also carries the current `--intent` contract and the extracted captain
 #   intent. A legacy mixed Task is accepted there only under bin/fm-dod-lib.sh's
@@ -4443,6 +4449,11 @@ if [ "$KIND" = ship ] || [ "$KIND" = scout ]; then
     echo "error: $BRIEF records a Base branch line but the spawn has no --base-branch; pass the brief's base with --base-branch or re-scaffold the brief without one" >&2
     exit 1
   fi
+  # An open-ended operation must carry both a time budget and an expiry outcome
+  # (bin/fm-dod-lib.sh owns the contract); a relaunch only checks the shape, so a
+  # spent deadline never blocks recovering a worker that holds unlanded work.
+  if [ "$RELAUNCH" -eq 1 ]; then OP_CONTRACT_ELAPSED=0; else OP_CONTRACT_ELAPSED=1; fi
+  fm_brief_op_contract_check "$BRIEF" "fm-spawn.sh" "$OP_CONTRACT_ELAPSED" || exit 1
   # Use the existing launch-brief overlay for every worker kind, including
   # pre-scope briefs and relaunches. Charters never enter this worker path.
   SOURCE_BRIEF=$BRIEF

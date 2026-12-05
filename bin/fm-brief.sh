@@ -14,8 +14,8 @@
 # charters still use a single `{TASK}` charter fill. Firstmate may adjust other
 # sections when the task genuinely deviates (e.g. working an existing external
 # PR instead of shipping a new one).
-# Usage: fm-brief.sh <task-id> <repo-name> --mode <no-mistakes|direct-PR|local-only> [--branch-prefix <prefix>] [--base-branch <branch>] [--forge <none|gerrit|forgejo|external> [--shape squash]] [--pr <auto|manual>] [--closes <issue>] [--herdr-lab]
-#        fm-brief.sh <task-id> <repo-name> --scout [--base-branch <branch>] [--herdr-lab]
+# Usage: fm-brief.sh <task-id> <repo-name> --mode <no-mistakes|direct-PR|local-only> [--branch-prefix <prefix>] [--base-branch <branch>] [--forge <none|gerrit|forgejo|external> [--shape squash]] [--pr <auto|manual>] [--closes <issue>] [--herdr-lab] [--open-ended --time-budget <budget> --expiry-outcome <outcome>]
+#        fm-brief.sh <task-id> <repo-name> --scout [--base-branch <branch>] [--herdr-lab] [--open-ended --time-budget <budget> --expiry-outcome <outcome>]
 #        fm-brief.sh <task-id> --secondmate {<project>...|--no-projects}
 #   --scout writes the scout contract instead: the deliverable is a report at
 #   data/<task-id>/report.md (no branch, no push, no PR) and the worktree is scratch.
@@ -32,6 +32,20 @@
 #   omitting both still fails loudly so an accidental omission is never silent.
 #   Set FM_SECONDMATE_CHARTER='<charter>' to fill the charter text.
 #   Set FM_SECONDMATE_SCOPE='<scope>' to write a routing scope distinct from the charter text.
+#   --open-ended declares that the task includes a remote operation, deployment,
+#   migration, long-running verification, or other action that can wait, poll, or
+#   run without a natural end, and then REQUIRES both --time-budget <budget>
+#   (<N>m or <N>h with N at least 1, or until:<YYYY-MM-DDTHH:MM>Z in UTC) and
+#   --expiry-outcome <one line naming the verified state to preserve or restore
+#   and the rollback pointer>. Without them the scaffold refuses, and either value
+#   without --open-ended is refused too. Every ship and scout brief records the
+#   decision in a "# Operation time budget" section: a brief scaffolded without
+#   --open-ended records "Operation contract: bounded", which authorizes no such
+#   operation. Ordinary edits, builds, tests, and the delivery pipeline need no
+#   budget; do not pass --open-ended for them. bin/fm-dod-lib.sh owns the
+#   contract, its validation, and the fixed worker rules; bin/fm-spawn.sh refuses
+#   a brief whose open-ended contract is incomplete. Refused on --secondmate,
+#   whose charter carries the rule for the work it is routed instead.
 #   --herdr-lab is mandatory when the task will issue Herdr lifecycle commands.
 #   It adds the hard isolation contract backed by bin/fm-herdr-lab.sh.
 #   The flag must be explicit because {TASK} and {FIRSTMATE_SPEC} are filled
@@ -227,6 +241,11 @@ CONFIG="${FM_CONFIG_OVERRIDE:-$FM_HOME/config}"
 case "$CONFIG" in /*) ;; *) CONFIG="$PWD/$CONFIG" ;; esac
 KIND=ship
 HERDR_LAB=0
+OPEN_ENDED=0
+TIME_BUDGET=
+TIME_BUDGET_SET=0
+EXPIRY_OUTCOME=
+EXPIRY_OUTCOME_SET=0
 NO_PROJECTS=0
 MODE=
 MODE_SET=0
@@ -263,6 +282,8 @@ for a in "$@"; do
       upstream-consent) UPSTREAM_CONSENT=$a; UPSTREAM_CONSENT_SET=1 ;;
       closes) CLOSES=$a; CLOSES_SET=1 ;;
       project) PROJECT_DIR=$a; PROJECT_DIR_SET=1 ;;
+      time-budget) TIME_BUDGET=$a; TIME_BUDGET_SET=1 ;;
+      expiry-outcome) EXPIRY_OUTCOME=$a; EXPIRY_OUTCOME_SET=1 ;;
       *) echo "error: internal parser state for --$want_value" >&2; exit 1 ;;
     esac
     want_value=
@@ -272,6 +293,11 @@ for a in "$@"; do
     --scout) KIND=scout ;;
     --secondmate) KIND=secondmate ;;
     --herdr-lab) HERDR_LAB=1 ;;
+    --open-ended) OPEN_ENDED=1 ;;
+    --time-budget) want_value="time-budget" ;;
+    --time-budget=*) TIME_BUDGET=${a#--time-budget=}; TIME_BUDGET_SET=1 ;;
+    --expiry-outcome) want_value="expiry-outcome" ;;
+    --expiry-outcome=*) EXPIRY_OUTCOME=${a#--expiry-outcome=}; EXPIRY_OUTCOME_SET=1 ;;
     --no-projects) NO_PROJECTS=1 ;;
     --mode) want_value=mode ;;
     --mode=*) MODE=${a#--mode=}; MODE_SET=1 ;;
@@ -429,6 +455,29 @@ printf -v BRANCH_Q '%q' "$BRANCH"
 
 if [ "$KIND" = secondmate ] && [ "$HERDR_LAB" -eq 1 ]; then
   echo "error: --herdr-lab applies only to crewmate ship or scout briefs" >&2
+  exit 1
+fi
+
+# The operation time budget contract (bin/fm-dod-lib.sh owns it): an open-ended
+# task cannot be scaffolded without both a budget and an expiry outcome, and the
+# two values mean nothing without the declaration, so neither is silently dropped.
+if [ "$KIND" = secondmate ]; then
+  if [ "$OPEN_ENDED" -eq 1 ] || [ "$TIME_BUDGET_SET" -eq 1 ] || [ "$EXPIRY_OUTCOME_SET" -eq 1 ]; then
+    echo "error: --open-ended, --time-budget, and --expiry-outcome apply only to crewmate ship or scout briefs; a secondmate charter carries the rule for the work it is routed" >&2
+    exit 1
+  fi
+elif [ "$OPEN_ENDED" -eq 1 ]; then
+  [ "$TIME_BUDGET_SET" -eq 1 ] || {
+    echo "error: --open-ended requires --time-budget <N>m|<N>h|until:<YYYY-MM-DDTHH:MMZ>: an open-ended operation must run under an explicit wall-clock budget" >&2
+    exit 1
+  }
+  [ "$EXPIRY_OUTCOME_SET" -eq 1 ] || {
+    echo "error: --open-ended requires --expiry-outcome <the verified state to preserve or restore and the rollback pointer>: an open-ended operation must say what is safe when its budget expires" >&2
+    exit 1
+  }
+  fm_op_contract_valid "$TIME_BUDGET" "$EXPIRY_OUTCOME" "fm-brief.sh --open-ended" || exit 1
+elif [ "$TIME_BUDGET_SET" -eq 1 ] || [ "$EXPIRY_OUTCOME_SET" -eq 1 ]; then
+  echo "error: --time-budget and --expiry-outcome apply only with --open-ended, which declares that the task includes an open-ended operation" >&2
   exit 1
 fi
 
@@ -594,6 +643,12 @@ A request arriving through the instruction inbox below follows the same marker a
 
 $INBOX_SECTION
 
+# Operation time budgets
+A remote operation, deployment, migration, long-running verification, or other open-ended action is never started without a wall-clock time budget and an expiry outcome.
+A request routed to you that includes one must name both; when it names neither, answer through the parent channel with \`needs-decision\` asking for them and do not start it.
+When you brief your own crewmates for such work, scaffold with \`bin/fm-brief.sh --open-ended --time-budget <budget> --expiry-outcome <outcome>\`; \`bin/fm-spawn.sh\` refuses an incomplete contract.
+This charter is a standing role, not an operation, so it carries no budget of its own.
+
 # Escalation to main firstmate
 Handle routine work yourself.
 Report only true captain-relevant outcomes or a declared external wait by appending one line:
@@ -675,6 +730,15 @@ IFS= read -r -d '' TASK_SECTION <<'EOF' || true
 EOF
 TASK_SECTION=${TASK_SECTION%$'\n'}
 
+# The operation time budget decision (bin/fm-dod-lib.sh owns the contract). It
+# is always recorded, so bin/fm-spawn.sh reads an explicit decision rather than
+# guessing one from the task text.
+if [ "$OPEN_ENDED" -eq 1 ]; then
+  OP_SECTION=$(fm_op_budget_block open-ended "$TIME_BUDGET" "$EXPIRY_OUTCOME") || exit 1
+else
+  OP_SECTION=$(fm_op_budget_block bounded) || exit 1
+fi
+
 # One shared string keeps the ship and scout infrastructure rule identical.
 # Rule 2 governs file edits, so it does not prohibit pool administration.
 # The secondmate charter deliberately omits this rule because a secondmate
@@ -732,6 +796,8 @@ You are a crewmate: an autonomous worker agent managed by firstmate. Work on you
 $TASK_SECTION
 
 $HERDR_SECTION
+
+$OP_SECTION
 
 # Setup
 $SETUP_BASE
@@ -808,6 +874,8 @@ You are a crewmate: an autonomous worker agent managed by firstmate. Work on you
 $TASK_SECTION
 
 $HERDR_SECTION
+
+$OP_SECTION
 
 # Setup
 $SETUP_BASE

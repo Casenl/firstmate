@@ -824,6 +824,98 @@ test_external_review_done_with_backup_needs_the_copy() {
   pass "external review done with a backup: refused until HEAD is under refs/remotes/backup/backup/, then accepted"
 }
 
+# The operation time budget contract (fm_op_*): one validator shared by the
+# scaffold and the spawn, so an applicable operation can never be commissioned
+# without both a usable budget and an expiry outcome.
+test_operation_budget_and_outcome_validation() {
+  local b o
+  for b in 1m 45m 2h 168h 10080m 169h 10081m 99999m 9999999m until:2099-01-01T00:00Z until:2099-01-01T00:00:30Z; do
+    fm_op_budget_valid "$b" t 2>/dev/null || fail "budget '$b' should be usable"
+  done
+  for b in '' forever 0m 0h 05m 45 45s 1d -5m 1.5h until: until:soon until:2099-13-01T00:00Z until:2099-01-01 until:2000-01-01T00:00Z; do
+    fm_op_budget_valid "$b" t 2>/dev/null && fail "budget '$b' should be refused"
+  done
+  fm_op_budget_valid until:2000-01-01T00:00Z t 0 2>/dev/null || fail "a spent deadline must pass the shape-only check a relaunch uses"
+  fm_op_budget_valid until:soon t 0 2>/dev/null && fail "a malformed deadline must fail even the shape-only check"
+  o='restore the previous release symlink; rollback pointer releases/41'
+  for o in "$o" 'revert to v41'; do
+    fm_op_expiry_outcome_valid "$o" t 2>/dev/null || fail "outcome '$o' should be usable"
+  done
+  for o in '' '   ' none ' TBD ' todo 'N/A' na - '{outcome}' 'restore {state} and report' $'restore it\nand report'; do
+    fm_op_expiry_outcome_valid "$o" t 2>/dev/null && fail "outcome '$o' should be refused"
+  done
+  fm_op_contract_valid 45m 'restore the previous release symlink' t 2>/dev/null || fail "a complete contract should be valid"
+  fm_op_contract_valid 45m '' t 2>/dev/null && fail "a contract without an expiry outcome must be refused"
+  fm_op_contract_valid '' 'restore the previous release symlink' t 2>/dev/null && fail "a contract without a budget must be refused"
+  pass "fm_op_contract_valid: needs a usable budget and a concrete one-line expiry outcome"
+}
+
+op_brief() {  # <name> <contract-section-body|-> [<task-prose>]
+  local f="$TMP_ROOT/$1.md"
+  {
+    printf 'You are a crewmate.\n\n# Task\n## Captain'\''s intent\n%s\n\n## Firstmate spec\nSpec.\n\n' "${3:-Do the work.}"
+    [ "$2" = - ] || printf '# Operation time budget\n%s\n\n' "$2"
+    printf '# Setup\nSetup.\n'
+  } > "$f"
+  printf '%s\n' "$f"
+}
+
+test_brief_operation_contract_check() {
+  local f ok='restore the previous release symlink; rollback pointer releases/41'
+  fm_brief_op_contract_check "$(op_brief op-legacy -)" t 2>/dev/null || fail "a brief with no section predates the contract and must be accepted"
+  fm_brief_op_contract_check "$(op_brief op-bounded 'Operation contract: bounded')" t 2>/dev/null || fail "a bounded brief must be accepted"
+  fm_brief_op_contract_check "$(op_brief op-bounded-budget "Operation contract: bounded
+Operation budget: 45m")" t 2>/dev/null && fail "a bounded brief carrying a budget must be refused as ambiguous"
+  f=$(op_brief op-open "Operation contract: open-ended
+Operation budget: 45m
+Operation expiry outcome: $ok")
+  fm_brief_op_contract_check "$f" t 2>/dev/null || fail "a complete open-ended brief must be accepted"
+  fm_brief_op_contract_check "$(op_brief op-short-outcome "Operation contract: open-ended
+Operation budget: 45m
+Operation expiry outcome: revert to v41")" t 2>/dev/null || fail "a short concrete expiry outcome must be accepted"
+  fm_brief_op_contract_check "$(op_brief op-filler-outcome "Operation contract: open-ended
+Operation budget: 45m
+Operation expiry outcome: TBD")" t 2>/dev/null && fail "a filler expiry outcome must be refused"
+  fm_brief_op_contract_check "$(op_brief op-no-budget "Operation contract: open-ended
+Operation expiry outcome: $ok")" t 2>/dev/null && fail "open-ended without a budget must be refused"
+  fm_brief_op_contract_check "$(op_brief op-no-outcome "Operation contract: open-ended
+Operation budget: 45m")" t 2>/dev/null && fail "open-ended without an expiry outcome must be refused"
+  fm_brief_op_contract_check "$(op_brief op-empty-outcome "Operation contract: open-ended
+Operation budget: 45m
+Operation expiry outcome: ")" t 2>/dev/null && fail "open-ended with an empty expiry outcome must be refused"
+  fm_brief_op_contract_check "$(op_brief op-dup-budget "Operation contract: open-ended
+Operation budget: 45m
+Operation budget: 99m
+Operation expiry outcome: $ok")" t 2>/dev/null && fail "open-ended with two budget lines must be refused"
+  fm_brief_op_contract_check "$(op_brief op-bad-budget "Operation contract: open-ended
+Operation budget: forever
+Operation expiry outcome: $ok")" t 2>/dev/null && fail "open-ended with an unusable budget must be refused"
+  fm_brief_op_contract_check "$(op_brief op-unknown "Operation contract: whenever")" t 2>/dev/null && fail "an unknown contract value must be refused"
+  fm_brief_op_contract_check "$(op_brief op-nokind "Operation budget: 45m")" t 2>/dev/null && fail "a section with no contract line must be refused"
+  f=$(op_brief op-spent "Operation contract: open-ended
+Operation budget: until:2000-01-01T00:00Z
+Operation expiry outcome: $ok")
+  fm_brief_op_contract_check "$f" t 2>/dev/null && fail "a spent deadline must be refused at a fresh spawn"
+  fm_brief_op_contract_check "$f" t 0 2>/dev/null || fail "a spent deadline must not block a relaunch"
+  # Contract-looking text in the task prose, outside the section, is not a contract.
+  fm_brief_op_contract_check "$(op_brief op-prose 'Operation contract: bounded' 'Operation contract: open-ended')" t 2>/dev/null \
+    || fail "task prose must not be read as the contract"
+  pass "fm_brief_op_contract_check: refuses an incomplete open-ended contract, accepts bounded and pre-contract briefs"
+}
+
+test_worker_role_requires_the_operation_budget_section() {
+  local role
+  role=$(fm_brief_worker_role "$TMP_ROOT/state" some-task "$ROOT")
+  assert_contains "$role" "# Operation time budget" "the worker role does not point at the operation time budget section"
+  assert_contains "$role" "a brief without that section authorizes none" "the worker role does not stop a budgetless operation on a pre-contract brief"
+  assert_contains "$role" "Ordinary local edits, builds, tests, linters, and this task's own delivery pipeline need no time budget" "the worker role does not exempt ordinary work and the delivery pipeline from the budget"
+  pass "fm_brief_worker_role: every launch, including a pre-contract brief, withholds budgetless operations"
+}
+
+test_operation_budget_and_outcome_validation
+test_brief_operation_contract_check
+test_worker_role_requires_the_operation_budget_section
+
 test_external_forge_is_direct_pr_only
 test_external_rule_one_forbids_every_task_push
 test_external_dod_renders_the_adapter
