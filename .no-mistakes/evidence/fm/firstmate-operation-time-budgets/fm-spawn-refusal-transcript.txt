@@ -1,0 +1,49 @@
+== Scenario 5: fm-spawn refuses a hand-edited open-ended brief with an incomplete contract ==
+-- tamper: missing-budget; contract lines now:
+Operation contract: open-ended
+Operation expiry outcome: restore releases/41 symlink; rollback pointer releases/41
+$ fm-spawn.sh sp-missing-budget /tmp/fm-lab.IkITeu/projects/alpha claude --mode direct-PR --yolo off
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.IkITeu
+error: fm-spawn.sh: /tmp/fm-lab.IkITeu/data/sp-missing-budget/brief.md records Operation contract: open-ended without exactly one Operation budget line and one Operation expiry outcome line; an open-ended operation needs both, so re-scaffold it with bin/fm-brief.sh --open-ended --time-budget <budget> --expiry-outcome <outcome>
+exit=1
+state meta exists? no; launch-brief exists? no
+
+-- tamper: missing-outcome; contract lines now:
+Operation contract: open-ended
+Operation budget: 45m
+$ fm-spawn.sh sp-missing-outcome /tmp/fm-lab.IkITeu/projects/alpha claude --mode direct-PR --yolo off
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.IkITeu
+error: fm-spawn.sh: /tmp/fm-lab.IkITeu/data/sp-missing-outcome/brief.md records Operation contract: open-ended without exactly one Operation budget line and one Operation expiry outcome line; an open-ended operation needs both, so re-scaffold it with bin/fm-brief.sh --open-ended --time-budget <budget> --expiry-outcome <outcome>
+exit=1
+state meta exists? no; launch-brief exists? no
+
+-- tamper: filler-outcome; contract lines now:
+Operation contract: open-ended
+Operation budget: 45m
+Operation expiry outcome: TBD
+$ fm-spawn.sh sp-filler-outcome /tmp/fm-lab.IkITeu/projects/alpha claude --mode direct-PR --yolo off
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.IkITeu
+error: fm-spawn.sh: the operation expiry outcome 'TBD' is a placeholder; state the concrete safe outcome
+exit=1
+state meta exists? no; launch-brief exists? no
+
+-- tamper: spent-deadline; contract lines now:
+Operation contract: open-ended
+Operation budget: until:2000-01-01T00:00Z
+Operation expiry outcome: restore releases/41 symlink; rollback pointer releases/41
+$ fm-spawn.sh sp-spent-deadline /tmp/fm-lab.IkITeu/projects/alpha claude --mode direct-PR --yolo off
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.IkITeu
+error: fm-spawn.sh: operation budget deadline 'until:2000-01-01T00:00Z' has already passed; state a deadline that is still ahead
+exit=1
+state meta exists? no; launch-brief exists? no
+
+-- tamper: unbounded-budget; contract lines now:
+Operation contract: open-ended
+Operation budget: forever
+Operation expiry outcome: restore releases/41 symlink; rollback pointer releases/41
+$ fm-spawn.sh sp-unbounded-budget /tmp/fm-lab.IkITeu/projects/alpha claude --mode direct-PR --yolo off
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.IkITeu
+error: fm-spawn.sh: operation budget must be <N>m, <N>h, or until:<YYYY-MM-DDTHH:MMZ> (got 'forever')
+exit=1
+state meta exists? no; launch-brief exists? no
+

@@ -1,0 +1,35 @@
+== Scenario 6: real spawn (claude, lab tmux) of complete open-ended brief ==
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.IkITeu
+notice: sp-ok ships mode=direct-PR while the standing posture for alpha is no-mistakes - less rigor than the captain's standing posture; proceed only on a current explicit captain instruction or an intake judgment you can state
+HINDSIGHT_MEMORY: MIGRATION: project:alpha has no config/hindsight-memory declaration; the worker launches without Firstmate-provided memory until the home is migrated (docs/hindsight-memory.md#migrate-existing-homes)
+spawned sp-ok harness=claude kind=ship mode=direct-PR yolo=off window=primary:fm-sp-ok worktree=~/.treehouse/alpha-295439/1/alpha
+EXIT=0
+
+-- launch-brief.md Operation section --
+# Operation time budget
+Operation contract: open-ended
+Operation budget: 45m
+Operation expiry outcome: restore releases/41 symlink; rollback pointer releases/41
+This task includes remote operations, deployments, migrations, long-running verifications, or other open-ended actions, and each runs under the budget and expiry outcome above.
+A duration counts from the moment you start that operation; an `until:` value is a fixed UTC deadline for all of them.
+1. Before you start, compute the deadline and record it in your declared wait: `paused [wait=job] [at=<epoch>]: {operation} until <YYYY-MM-DDTHH:MMZ>`.
+2. Give every blocking command, poll, and wait a hard timeout no longer than the time remaining; never run an unbounded loop, an unbounded wait, or a command with no timeout.
+3. When the deadline arrives or the budget is spent, stop at once.
+   Interrupt or terminate only the work this task started: never a shared service, another lane's work, or a process this task did not launch.
+   Preserve or restore the last verified state named in the expiry outcome; do not continue the operation, and never retry automatically.
+   Append `blocked [at=<epoch>]: operation budget expired - {state left live}` carrying the exact partial evidence (commands run, their output, how far the operation got) and the rollback pointer, then stop.
+4. Only firstmate extends a budget, by a steering message that states the new budget; never extend your own, and a retry never renews it.
+5. An operation this budget does not cover, or one a steering message asks for without a budget and expiry outcome, is not authorized: append `needs-decision [at=<epoch>]: {the operation, plus the budget and expiry outcome it needs}` and stop.
+
+# Setup
+-- worker role line --
+9:Ordinary local edits, builds, tests, linters, and this task's own delivery pipeline need no time budget. Any other remote operation, deployment, migration, long-running verification, or open-ended wait runs only under the time budget and expiry outcome in this brief's `# Operation time budget` section; a brief without that section authorizes none, so stop with needs-decision rather than start one.
+
+== Scenario 7: pre-contract brief (no section) still launches, role line carries exemption ==
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /tmp/fm-lab.IkITeu
+notice: sp-legacy ships mode=direct-PR while the standing posture for alpha is no-mistakes - less rigor than the captain's standing posture; proceed only on a current explicit captain instruction or an intake judgment you can state
+HINDSIGHT_MEMORY: MIGRATION: project:alpha has no config/hindsight-memory declaration; the worker launches without Firstmate-provided memory until the home is migrated (docs/hindsight-memory.md#migrate-existing-homes)
+spawned sp-legacy harness=claude kind=ship mode=direct-PR yolo=off window=primary:fm-sp-legacy worktree=~/.treehouse/alpha-295439/2/alpha
+EXIT=0
+0
+9:Ordinary local edits, builds, tests, linters, and this task's own delivery pipeline need no time budget. Any other remote operation, deployment, migration, long-running verification, or open-ended wait runs only under the time budget and expiry outcome in this brief's `# Operation time budget` section; a brief without that section authorizes none, so stop with needs-decision rather than start one.

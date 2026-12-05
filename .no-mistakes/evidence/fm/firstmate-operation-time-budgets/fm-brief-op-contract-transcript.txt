@@ -1,0 +1,123 @@
+== Scenario 1: open-ended brief records budget + expiry outcome ==
+$ fm-brief.sh op-deploy alpha --mode direct-PR --open-ended --time-budget 45m --expiry-outcome restore releases/41 symlink; rollback pointer releases/41
+scaffolded: /tmp/fm-lab.IkITeu/data/op-deploy/brief.md (ship, mode=direct-PR; replace {TASK} and {FIRSTMATE_SPEC})
+exit=0
+
+# Operation time budget
+Operation contract: open-ended
+Operation budget: 45m
+Operation expiry outcome: restore releases/41 symlink; rollback pointer releases/41
+This task includes remote operations, deployments, migrations, long-running verifications, or other open-ended actions, and each runs under the budget and expiry outcome above.
+A duration counts from the moment you start that operation; an `until:` value is a fixed UTC deadline for all of them.
+1. Before you start, compute the deadline and record it in your declared wait: `paused [wait=job] [at=<epoch>]: {operation} until <YYYY-MM-DDTHH:MMZ>`.
+2. Give every blocking command, poll, and wait a hard timeout no longer than the time remaining; never run an unbounded loop, an unbounded wait, or a command with no timeout.
+3. When the deadline arrives or the budget is spent, stop at once.
+   Interrupt or terminate only the work this task started: never a shared service, another lane's work, or a process this task did not launch.
+   Preserve or restore the last verified state named in the expiry outcome; do not continue the operation, and never retry automatically.
+   Append `blocked [at=<epoch>]: operation budget expired - {state left live}` carrying the exact partial evidence (commands run, their output, how far the operation got) and the rollback pointer, then stop.
+4. Only firstmate extends a budget, by a steering message that states the new budget; never extend your own, and a retry never renews it.
+5. An operation this budget does not cover, or one a steering message asks for without a budget and expiry outcome, is not authorized: append `needs-decision [at=<epoch>]: {the operation, plus the budget and expiry outcome it needs}` and stop.
+
+# Setup
+== Scenario 2: default brief records bounded ==
+$ fm-brief.sh op-plain alpha --mode direct-PR
+scaffolded: /tmp/fm-lab.IkITeu/data/op-plain/brief.md (ship, mode=direct-PR; replace {TASK} and {FIRSTMATE_SPEC})
+exit=0
+
+# Operation time budget
+Operation contract: bounded
+This is a bounded task: ordinary local edits, builds, tests, linters, and any delivery pipeline named below need no time budget.
+No remote operation, deployment, migration, long-running verification, or other open-ended wait is authorized by this brief.
+If completing the task would require one, do not start it: append `needs-decision [at=<epoch>]: {the operation, plus the time budget and expiry outcome it needs}` and stop.
+
+# Setup
+== Scenario 3: incomplete contract refused ==
+$ fm-brief.sh r1 alpha --mode direct-PR --open-ended --expiry-outcome restore v41
+error: --open-ended requires --time-budget <N>m|<N>h|until:<YYYY-MM-DDTHH:MMZ>: an open-ended operation must run under an explicit wall-clock budget
+exit=1
+
+$ fm-brief.sh r2 alpha --mode direct-PR --open-ended --time-budget 2h
+error: --open-ended requires --expiry-outcome <the verified state to preserve or restore and the rollback pointer>: an open-ended operation must say what is safe when its budget expires
+exit=1
+
+$ fm-brief.sh r3 alpha --mode direct-PR --time-budget 2h --expiry-outcome restore v41
+error: --time-budget and --expiry-outcome apply only with --open-ended, which declares that the task includes an open-ended operation
+exit=1
+
+$ fm-brief.sh r4 alpha --scout --open-ended
+error: --open-ended requires --time-budget <N>m|<N>h|until:<YYYY-MM-DDTHH:MMZ>: an open-ended operation must run under an explicit wall-clock budget
+exit=1
+
+== Scenario 4: adversarial budgets/outcomes ==
+$ fm-brief.sh rb27778 alpha --scout --open-ended --time-budget 0m --expiry-outcome restore releases/41
+error: fm-brief.sh --open-ended: operation budget must be <N>m, <N>h, or until:<YYYY-MM-DDTHH:MMZ> (got '0m')
+exit=1
+
+$ fm-brief.sh rb13281 alpha --scout --open-ended --time-budget forever --expiry-outcome restore releases/41
+error: fm-brief.sh --open-ended: operation budget must be <N>m, <N>h, or until:<YYYY-MM-DDTHH:MMZ> (got 'forever')
+exit=1
+
+$ fm-brief.sh rb21057 alpha --scout --open-ended --time-budget 1d --expiry-outcome restore releases/41
+error: fm-brief.sh --open-ended: operation budget must be <N>m, <N>h, or until:<YYYY-MM-DDTHH:MMZ> (got '1d')
+exit=1
+
+$ fm-brief.sh rb3445 alpha --scout --open-ended --time-budget 30 --expiry-outcome restore releases/41
+error: fm-brief.sh --open-ended: operation budget must be <N>m, <N>h, or until:<YYYY-MM-DDTHH:MMZ> (got '30')
+exit=1
+
+$ fm-brief.sh rb26813 alpha --scout --open-ended --time-budget 1.5h --expiry-outcome restore releases/41
+error: fm-brief.sh --open-ended: operation budget must be <N>m, <N>h, or until:<YYYY-MM-DDTHH:MMZ> (got '1.5h')
+exit=1
+
+$ fm-brief.sh rb21226 alpha --scout --open-ended --time-budget until:2000-01-01T00:00Z --expiry-outcome restore releases/41
+error: fm-brief.sh --open-ended: operation budget deadline 'until:2000-01-01T00:00Z' has already passed; state a deadline that is still ahead
+exit=1
+
+$ fm-brief.sh rb3190 alpha --scout --open-ended --time-budget until:tomorrow --expiry-outcome restore releases/41
+error: fm-brief.sh --open-ended: operation budget deadline must be until:<YYYY-MM-DDTHH:MMZ> in UTC (got 'until:tomorrow')
+exit=1
+
+$ fm-brief.sh ro24361 alpha --scout --open-ended --time-budget 30m --expiry-outcome TBD
+error: fm-brief.sh --open-ended: the operation expiry outcome 'TBD' is a placeholder; state the concrete safe outcome
+exit=1
+
+$ fm-brief.sh ro11943 alpha --scout --open-ended --time-budget 30m --expiry-outcome  n/a 
+error: fm-brief.sh --open-ended: the operation expiry outcome ' n/a ' is a placeholder; state the concrete safe outcome
+exit=1
+
+$ fm-brief.sh ro12389 alpha --scout --open-ended --time-budget 30m --expiry-outcome none
+error: fm-brief.sh --open-ended: the operation expiry outcome 'none' is a placeholder; state the concrete safe outcome
+exit=1
+
+$ fm-brief.sh ro6815 alpha --scout --open-ended --time-budget 30m --expiry-outcome -
+error: fm-brief.sh --open-ended: the operation expiry outcome '-' is a placeholder; state the concrete safe outcome
+exit=1
+
+$ fm-brief.sh ro2656 alpha --scout --open-ended --time-budget 30m --expiry-outcome {state}
+error: fm-brief.sh --open-ended: the operation expiry outcome still contains a placeholder; state the concrete safe outcome
+exit=1
+
+$ fm-brief.sh ro23805 alpha --scout --open-ended --time-budget 30m --expiry-outcome  
+error: fm-brief.sh --open-ended: an operation expiry outcome is required: name the last verified state to preserve or restore and any rollback pointer
+exit=1
+
+-- accepted boundary cases --
+$ fm-brief.sh ok1 alpha --scout --open-ended --time-budget 1m --expiry-outcome revert to v41
+scaffolded: /tmp/fm-lab.IkITeu/data/ok1/brief.md (scout; replace {TASK} and {FIRSTMATE_SPEC})
+exit=0
+
+$ fm-brief.sh ok2 alpha --scout --open-ended --time-budget until:2030-01-01T00:00Z --expiry-outcome keep db at migration 0042
+scaffolded: /tmp/fm-lab.IkITeu/data/ok2/brief.md (scout; replace {TASK} and {FIRSTMATE_SPEC})
+exit=0
+
+Operation contract: open-ended
+Operation budget: until:2030-01-01T00:00Z
+Operation expiry outcome: keep db at migration 0042
+Operation contract: open-ended
+Operation budget: 1m
+Operation expiry outcome: revert to v41
+-- refused attempts left no brief dir? --
+ok1
+ok2
+op-deploy
+op-plain
