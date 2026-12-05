@@ -30,6 +30,7 @@ If the owning second mate cannot accept the route, report that concrete blocker 
 Resolve the project name, destination, delivery posture, and autonomy posture before changing local or remote state.
 Keep a newly added clone and its registry entry consistent, and roll back only artifacts created by the incomplete operation when a later initialization step fails and that rollback is safe.
 Do not overwrite or repurpose an existing path.
+Load `hindsight-memory-provisioning`, record an explicit `project:<name>` posture (including `disabled`), and pass `bin/fm-hindsight-memory.sh project-seed-check <name>` before the first project mutation.
 
 ## Delivery posture
 

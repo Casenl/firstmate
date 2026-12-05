@@ -56,6 +56,12 @@ unset TMUX TMUX_PANE HERDR_ENV HERDR_PANE_ID HERDR_SESSION HERDR_SOCKET_PATH PAS
 # and --lease alone when it is lease-only.
 make_fake_toolchain() {
   local dir=$1 fakebin
+  # Most bootstrap cases exercise unrelated reporting and need a fully
+  # provisioned, explicitly memory-disabled home. Dedicated migration cases
+  # remove this declaration to exercise the new diagnostic.
+  mkdir -p "$dir/home/config"
+  printf 'home posture=disabled bank=none harnesses=none cadence=none retain=none seed=off\n' \
+    >"$dir/home/config/hindsight-memory"
   fakebin=$(fm_fakebin "$dir")
   fm_fake_exit0 "$fakebin" tmux node chrome-devtools-axi
   fm_fake_version_tool "$fakebin" lavish-axi FM_FAKE_LAVISH_AXI_VERSION 0.1.80
@@ -533,6 +539,21 @@ manual backlog backend still requires missing tasks-axi^1^-^1^manual^exact^MISSI
 manual backlog backend suppresses tasks-axi availability^1^0.2.6^1^manual^empty^^
 ROWS
   pass "bootstrap reports treehouse lease + tasks-axi/quota-axi bootstrap contracts"
+}
+
+test_hindsight_memory_migration_is_reported() {
+  local case_dir fakebin out
+  case_dir="$TMP_ROOT/hindsight-memory-migration"
+  mkdir -p "$case_dir/home/config"
+  printf '%s\n' manual >"$case_dir/home/config/backlog-backend"
+  fakebin=$(make_fake_toolchain "$case_dir")
+  rm -f "$case_dir/home/config/hindsight-memory"
+  out=$(PATH="$fakebin:$BASE_PATH" FM_HOME="$case_dir/home" FM_ROOT_OVERRIDE="$case_dir/home" \
+    FM_BOOTSTRAP_NETWORK=skip FM_FAKE_TREEHOUSE_LEASE_HELP=1 "$ROOT/bin/fm-bootstrap.sh")
+  assert_contains "$out" \
+    'HINDSIGHT_MEMORY: MIGRATION: this home has no config/hindsight-memory declaration; it has no granted write posture' \
+    'bootstrap did not report the undeclared-home migration boundary'
+  pass 'bootstrap reports an undeclared Hindsight home without granting writes'
 }
 
 # A case that simulates a tool as absent must hide that tool from the fallback
@@ -1991,6 +2012,7 @@ test_record_hygiene_bounds_backlog_read
 test_record_hygiene_absent_flag_is_inert
 test_record_hygiene_watcher_absent_flag_is_inert
 test_bootstrap_reporting
+test_hindsight_memory_migration_is_reported
 test_treehouse_pool_report_is_read_only_and_classifies_pools
 test_treehouse_pool_report_skips_secondmate_duplicate_clone
 test_treehouse_pool_report_needs_its_flag

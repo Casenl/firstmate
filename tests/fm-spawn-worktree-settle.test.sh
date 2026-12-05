@@ -90,8 +90,10 @@ make_settle_case() {
   stale="$case_dir/stale-other-checkout"
   countfile="$case_dir/pane-call-count"
   fakebin=$(make_settle_fakebin "$case_dir/fake")
-  mkdir -p "$home/data" "$home/projects" "$home/state" "$home/config"
+  mkdir -p "$home/data" "$home/projects" "$home/state" "$home/config" "$home/user-home"
   printf 'codex\n' > "$home/config/crew-harness"
+  printf 'project:project posture=disabled bank=none harnesses=none cadence=none retain=none seed=off\n' \
+    > "$home/config/hindsight-memory"
   fm_git_worktree "$proj" "$wt" "wt-$name"
   fm_git_init_commit "$stale"
   mkdir -p "$home/data/$id"
@@ -115,7 +117,7 @@ EOF
 
 run_settle_spawn() {
   local id=$1
-  FM_ROOT_OVERRIDE='' FM_HOME="$HOME_DIR" \
+  HOME="$HOME_DIR/user-home" FM_ROOT_OVERRIDE='' FM_HOME="$HOME_DIR" \
     FM_STATE_OVERRIDE="$HOME_DIR/state" FM_DATA_OVERRIDE="$HOME_DIR/data" \
     FM_PROJECTS_OVERRIDE="$HOME_DIR/projects" FM_CONFIG_OVERRIDE="$HOME_DIR/config" \
     FM_SPAWN_NO_GUARD=1 TMUX="fake,1,0" \
@@ -136,7 +138,7 @@ test_single_stale_first_read_is_not_accepted() {
 
   out=$(run_settle_spawn "$id")
   status=$?
-  expect_code 0 "$status" "spawn should succeed once the pane settles"
+  expect_code 0 "$status" "spawn should succeed once the pane settles"$'\n'"$out"
   assert_contains "$out" "spawned $id" "spawn did not report success"
   assert_grep "worktree=$WT_DIR" "$HOME_DIR/state/$id.meta" \
     "meta did not record the settled worktree"
@@ -184,6 +186,9 @@ make_primary_case() {
   countfile="$case_dir/pane-call-count"
   fakebin=$(make_settle_fakebin "$case_dir/fake")
   fm_test_spawn_home "$home" codex
+  mkdir -p "$home/user-home"
+  printf 'project:mate posture=disabled bank=none harnesses=none cadence=none retain=none seed=off\n' \
+    > "$home/config/hindsight-memory"
   fm_git_worktree "$primary" "$proj" "mate-$name"
   git -C "$primary" worktree add --quiet -b "slot-$name" "$wt"
   fm_test_spawn_brief "$home" "$id" "Exercise primary-checkout transient detection for $id."

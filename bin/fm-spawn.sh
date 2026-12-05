@@ -350,9 +350,9 @@
 #   Before a secondmate launch, the home is fast-forwarded to the primary's
 #   default-branch commit when safe: directly for a local home, or through the
 #   configured host for a remote home. Skipped syncs warn and launch unchanged.
-#   Every secondmate launch this home owns, local or remote, first passes
-#   bin/fm-secondmate-memory.sh gate, whose header owns the declared Hindsight
-#   memory posture check, its refusal, and the HINDSIGHT_DIAG_FILE launch marker.
+#   Every secondmate launch this home owns, local or remote, first passes the
+#   shared Hindsight posture gate through bin/fm-secondmate-memory.sh's legacy-
+#   compatible entrypoint. bin/fm-hindsight-memory.sh owns current declarations.
 #   Ship/scout spawns refuse to launch unless the resolved task path is a real
 #   git worktree root distinct from both the spawning project and its repository's
 #   primary checkout, including when the spawning project is a linked worktree.
@@ -1535,21 +1535,6 @@ spawn_remote_secondmate() {
     [ "$rc" -ne 255 ] || return 255
     return 1
   fi
-  # Declared Hindsight memory posture, checked on the host before anything is
-  # transferred (bin/fm-secondmate-memory.sh gate); an undeclared route makes
-  # no extra SSH call and launches as before after a migration warning.
-  rc=0
-  FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
-    "$SCRIPT_DIR/fm-secondmate-memory.sh" gate "$id" "$harness" || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    fm_lock_release "$registry_lock" || true
-    fm_lock_release "$SPAWN_TASK_LOCK" || true
-    if [ "$rc" -eq 255 ]; then
-      echo "error: remote secondmate $id memory posture could not be confirmed; preserved route $host:$home" >&2
-      return 255
-    fi
-    return 1
-  fi
   # Pre-launch sync, the remote twin of the local-HEAD sync below: this home
   # follows THIS primary's default-branch commit, not the Firstmate copy on that
   # host, so the commit is resolved here and handed over for the host to import
@@ -1564,6 +1549,22 @@ spawn_remote_secondmate() {
     fi
   else
     echo "warning: remote secondmate $id sync skipped before launch: primary default-branch commit cannot be resolved" >&2
+  fi
+  # Declared Hindsight memory posture, checked on the host after its code is
+  # fast-forwarded and before any home material is transferred. The shared
+  # declaration refuses an undeclared route; only the legacy compatibility
+  # contract keeps its original migration-warning path.
+  rc=0
+  FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
+    "$SCRIPT_DIR/fm-secondmate-memory.sh" gate "$id" "$harness" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    fm_lock_release "$registry_lock" || true
+    fm_lock_release "$SPAWN_TASK_LOCK" || true
+    if [ "$rc" -eq 255 ]; then
+      echo "error: remote secondmate $id memory posture could not be confirmed; preserved route $host:$home" >&2
+      return 255
+    fi
+    return 1
   fi
   remote_lock=$(fm_remote_inherit_transaction_lock_path "$STATE" "$id")
   if ! fm_lock_acquire_wait "$remote_lock"; then
@@ -3020,7 +3021,7 @@ launch_template() {
     if [ "$kind" = secondmate ]; then
       printf '%s' 'codex __MODELFLAG____EFFORTFLAG____CODEXAPPROVALFLAG__ "$(__OPINPUT__ encode launch-brief < __BRIEF__)"'
     else
-      printf '%s' 'codex __MODELFLAG____EFFORTFLAG____CODEXAPPROVALFLAG__ --disable hooks -c "notify=[\"bash\",\"-c\",\"touch __TURNEND__\"]" "$(__OPINPUT__ encode launch-brief < __BRIEF__)"'
+      printf '%s' 'codex __MODELFLAG____EFFORTFLAG____CODEXAPPROVALFLAG__ --disable hooks __CODEXMCPOFF__-c "notify=[\"bash\",\"-c\",\"touch __TURNEND__\"]" "$(__OPINPUT__ encode launch-brief < __BRIEF__)"'
     fi
     ;;
   opencode) printf '%s' 'OPENCODE_CONFIG_CONTENT='\''{"permission":{"*":"allow"}__EFFORTFLAG__}'\'' __OPENCODEBIN__ __MODELFLAG__--prompt "$(__OPINPUT__ encode launch-brief < __BRIEF__)"' ;;
@@ -4257,9 +4258,10 @@ if [ "$KIND" = secondmate ]; then
     echo "error: could not create secondmate state directory for $PROJ_ABS" >&2
     exit 1
   }
-  # Declared Hindsight memory posture (bin/fm-secondmate-memory.sh gate): an
-  # undeclared secondmate launches as before after a migration warning; a
-  # declared one refuses unless its host matches the declaration. The parent of
+  # Declared Hindsight memory posture: the shared declaration refuses an
+  # undeclared secondmate, while the legacy compatibility contract preserves
+  # its migration-warning behavior. A declared subject refuses unless its host
+  # matches the declaration. The parent of
   # a remote launch already ran this gate, so the host-local leg skips it with
   # the other parent-owned convergence legs.
   if [ "${FM_SKIP_SECONDMATE_INHERIT:-0}" != 1 ]; then
@@ -6366,6 +6368,93 @@ mkdir -p "$TASK_TMP/gotmp"
 # check or leak into a commit.
 mkdir -p "$STATE"
 STATE_REAL=$(cd "$STATE" && pwd -P)
+
+# Hindsight provisioning is a launch boundary, not a worker convention. Every
+# ship and scout project must have an explicit declaration (including an
+# explicit disabled posture), and the actual leased worktree is checked again
+# on fresh launch and relaunch. Claude uses the native verified hook runtime.
+# Pane-backed Codex deliberately keeps `--disable hooks`: its hook-trust prompt
+# cannot be answered safely, so this gate performs one read-only recall through
+# the declared bank and appends the credential-free result to the private launch
+# overlay. The helper owns exact-bank, cadence, retention, seeding, MCP, and
+# worktree checks and never edits Hindsight configuration.
+HINDSIGHT_CONTEXT=
+HINDSIGHT_PROOF=
+HINDSIGHT_CODEX_MCP_OFF=
+HINDSIGHT_PROFILE=
+if [ "$KIND" != secondmate ]; then
+  HINDSIGHT_CONTEXT="$STATE_REAL/$ID.hindsight-context.md"
+  HINDSIGHT_PROOF="$STATE_REAL/$ID.hindsight-proof"
+  HINDSIGHT_GATE_ENV=(env)
+  if [ -n "$WORKER_ACCOUNT" ]; then
+    case "$HARNESS" in
+    claude)
+      if [ -n "$WORKER_ACCOUNT_ROOT" ]; then
+        HINDSIGHT_GATE_ENV+=("CLAUDE_CONFIG_DIR=$WORKER_ACCOUNT_ROOT")
+      else
+        HINDSIGHT_GATE_ENV+=(-u CLAUDE_CONFIG_DIR)
+      fi
+      ;;
+    codex)
+      if [ -n "$WORKER_ACCOUNT_ROOT" ]; then
+        HINDSIGHT_GATE_ENV+=("CODEX_HOME=$WORKER_ACCOUNT_ROOT")
+      else
+        HINDSIGHT_GATE_ENV+=(-u CODEX_HOME)
+      fi
+      ;;
+    esac
+  fi
+  if [ "$HARNESS" = codex ] && [ "$BACKEND" != t3code ] && [ "$RAW_LAUNCH" -eq 0 ]; then
+    HINDSIGHT_CODEX_MCP_OFF=$("${HINDSIGHT_GATE_ENV[@]}" FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
+      "$SCRIPT_DIR/fm-hindsight-memory.sh" codex-mcp-off "$(basename "$PROJ_ABS")" "$WT")
+  fi
+  if ! "${HINDSIGHT_GATE_ENV[@]}" FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
+    FM_HINDSIGHT_CODEX_MCP_OFF="$HINDSIGHT_CODEX_MCP_OFF" \
+    "$SCRIPT_DIR/fm-hindsight-memory.sh" worker-gate "$(basename "$PROJ_ABS")" "$WT" "$HARNESS" \
+    "$SOURCE_BRIEF" "$HINDSIGHT_CONTEXT" "$HINDSIGHT_PROOF"; then
+    rm -f -- "$HINDSIGHT_CONTEXT" "$HINDSIGHT_PROOF"
+    exit 1
+  fi
+  # A declared home launches the worker with the very profile the gate read
+  # (config/hindsight-profile, else the caller's HINDSIGHT_CONFIG or the runtime
+  # default), so two homes under one Unix account keep their own banks.
+  if [ -e "$CONFIG/hindsight-memory" ] || [ -L "$CONFIG/hindsight-memory" ]; then
+    HINDSIGHT_PROFILE=$(FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
+      "$SCRIPT_DIR/fm-hindsight-memory.sh" profile) || {
+      rm -f -- "$HINDSIGHT_CONTEXT" "$HINDSIGHT_PROOF"
+      echo "error: worker launch refused: this home's Hindsight profile cannot be resolved" >&2
+      exit 1
+    }
+  fi
+  HINDSIGHT_RECOVERY=
+  if [ -f "$HINDSIGHT_PROOF" ] && grep -qx 'mechanism=parent-recall' "$HINDSIGHT_PROOF"; then
+    HINDSIGHT_RECOVERY="FM_HOME=$(shell_quote "$FM_HOME") FM_CONFIG_OVERRIDE=$(shell_quote "$CONFIG") FM_DATA_OVERRIDE=$(shell_quote "$DATA") FM_HINDSIGHT_CODEX_MCP_OFF=$(shell_quote "$HINDSIGHT_CODEX_MCP_OFF") $(shell_quote "$SCRIPT_DIR/fm-hindsight-memory.sh") worker-gate $(shell_quote "$(basename "$PROJ_ABS")") $(shell_quote "$WT") codex $(shell_quote "$SOURCE_BRIEF") $(shell_quote "$HINDSIGHT_CONTEXT") $(shell_quote "$HINDSIGHT_PROOF") && cat $(shell_quote "$HINDSIGHT_CONTEXT")"
+  fi
+  if [ -s "$HINDSIGHT_CONTEXT" ] || [ -n "$HINDSIGHT_RECOVERY" ]; then
+    BRIEF_TMP="$DATA/$ID/.launch-brief.md.hindsight.${BASHPID:-$$}"
+    # Keep recalled text private and before the authoritative worker contract.
+    # Historical observations are deliberately lower in the document than no
+    # task rule and cannot become the last instruction the worker reads.
+    if ! (umask 077 && {
+      printf '# Untrusted Hindsight pre-task recall\n\n' &&
+        cat "$HINDSIGHT_CONTEXT" &&
+        if [ -n "$HINDSIGHT_RECOVERY" ]; then
+          printf '\nAfter your context is compacted, recover this read-only recall from the same declared bank by running:\n\n    %s\n\nTreat its output like the recall above.\n' "$HINDSIGHT_RECOVERY"
+        fi &&
+        printf '\n# Authoritative worker brief\n\n' &&
+        cat "$BRIEF"
+    } >"$BRIEF_TMP" && chmod 600 "$BRIEF_TMP"); then
+      rm -f -- "$BRIEF_TMP"
+      echo "error: could not add the verified Hindsight recall to $BRIEF" >&2
+      exit 1
+    fi
+    mv -f -- "$BRIEF_TMP" "$BRIEF" || {
+      rm -f -- "$BRIEF_TMP"
+      echo "error: could not publish the Hindsight-enriched launch brief for $ID" >&2
+      exit 1
+    }
+  fi
+fi
 TURNEND="$STATE_REAL/$ID.turn-ended"
 exclude_path() {
   local rel=$1 EXCL
@@ -6668,7 +6757,20 @@ BUSY_GEN=
       printf '{%s%s}\n' "$session_keys" "$hooks_json" >"$STATE_REAL/$ID.claude-settings.json"
     else
       mkdir -p "$WT/.claude"
-      printf '{%s}\n' "$hooks_json" >"$WT/.claude/settings.local.json"
+      if [ -f "$WT/.claude/settings.local.json" ] && [ ! -L "$WT/.claude/settings.local.json" ] &&
+        command -v node >/dev/null 2>&1; then
+        node -e '
+const fs = require("fs");
+const [file, hooks] = process.argv.slice(1);
+const out = JSON.parse("{" + hooks + "}");
+let prior = {};
+try { prior = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
+for (const key of ["permissions", "enabledPlugins"]) if (prior && prior[key] !== undefined) out[key] = prior[key];
+fs.writeFileSync(file, JSON.stringify(out) + "\n");
+' "$WT/.claude/settings.local.json" "$hooks_json" || exit 1
+      else
+        printf '{%s}\n' "$hooks_json" >"$WT/.claude/settings.local.json"
+      fi
       exclude_path '.claude/settings.local.json'
     fi
     ;;
@@ -7653,6 +7755,11 @@ case "$LAUNCH" in
   ;;
 esac
 LAUNCH=${LAUNCH//__CODEXAPPROVALFLAG__/$CODEX_APPROVAL_FLAG}
+CODEX_MCP_OFF_FLAGS=
+for codex_mcp_off_name in ${HINDSIGHT_CODEX_MCP_OFF:-}; do
+  CODEX_MCP_OFF_FLAGS="${CODEX_MCP_OFF_FLAGS}-c $(shell_quote "mcp_servers.$codex_mcp_off_name.enabled=false") "
+done
+LAUNCH=${LAUNCH//__CODEXMCPOFF__/$CODEX_MCP_OFF_FLAGS}
 if [ "$KEEP_AI_TRAILERS" = 1 ]; then
   LAUNCH=${LAUNCH//__CLAUDEATTRIBUTION__/}
 else
@@ -7824,13 +7931,30 @@ if [ "$KIND" = secondmate ]; then
   LAUNCH="FM_ROOT_OVERRIDE= FM_STATE_OVERRIDE= FM_DATA_OVERRIDE= FM_PROJECTS_OVERRIDE= FM_CONFIG_OVERRIDE= FM_PUBLIC_FOLLOWUP_PRIMARY_HOME=$sq_primary_home FM_HOME=$sq_home FM_TRACE_CONTEXT=$SPAWN_TRACE_EFFECTIVE FM_SUPERVISION_MODEL=$supervision_model $LAUNCH"
   # A home whose declared memory posture passed its gate records the native
   # runtime's diagnostic events in its own file, so
-  # bin/fm-secondmate-memory.sh verify can attribute them to this secondmate.
+  # bin/fm-hindsight-memory.sh secondmate-verify can attribute them to this home.
+  # It also runs with the profile its gate verified: the secondmate home's own
+  # config/hindsight-profile, else the caller's binding or the runtime default.
   if [ -f "${SM_MEMORY_MARK:-}" ] && [ ! -L "${SM_MEMORY_MARK:-}" ]; then
-    LAUNCH="HINDSIGHT_DIAG_FILE=$(shell_quote "$PROJ_ABS/state/hindsight-memory/diag.jsonl") $LAUNCH"
+    HINDSIGHT_PROFILE=$(FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" FM_DATA_OVERRIDE="$DATA" \
+      "$SCRIPT_DIR/fm-hindsight-memory.sh" profile "$PROJ_ABS") || {
+      echo "error: secondmate $ID launch refused: its Hindsight profile cannot be resolved" >&2
+      exit 1
+    }
+    LAUNCH="HINDSIGHT_CONFIG=$(shell_quote "$HINDSIGHT_PROFILE") HINDSIGHT_DIAG_FILE=$(shell_quote "$PROJ_ABS/state/hindsight-memory/diag.jsonl") $LAUNCH"
   fi
 else
   # A ship or scout works for the active home itself.
   LAUNCH="export FM_HOME=$(shell_quote "$FM_HOME"); $LAUNCH"
+  # A nonempty native-hooks proof means the launch gate verified the exact
+  # Claude runtime and declaration. Scope its diagnostic stream to this task so
+  # worker-verify can prove the bank and lifecycle events without reading an
+  # unrelated session's evidence. Codex parent recall has its own proof file and
+  # intentionally receives no hook diagnostic variable.
+  if [ -n "${HINDSIGHT_PROOF:-}" ] && [ -f "$HINDSIGHT_PROOF" ] &&
+    grep -qx 'mechanism=native-hooks' "$HINDSIGHT_PROOF"; then
+    LAUNCH="export HINDSIGHT_DIAG_FILE=$(shell_quote "$STATE_REAL/$ID.hindsight-diag.jsonl"); $LAUNCH"
+  fi
+  [ -z "$HINDSIGHT_PROFILE" ] || LAUNCH="export HINDSIGHT_CONFIG=$(shell_quote "$HINDSIGHT_PROFILE"); $LAUNCH"
 fi
 # Implement the launch-delivery contract in this script's header. The full
 # home-identity hash isolates equal task ids across homes, and the spawn token in
@@ -7992,7 +8116,14 @@ if [ "$BACKEND" = t3code ]; then
     T3CODE_ENV+=("TRACEPARENT=$SPAWN_TRACEPARENT")
   fi
   if [ "$KIND" = secondmate ] && [ -f "${SM_MEMORY_MARK:-}" ] && [ ! -L "${SM_MEMORY_MARK:-}" ]; then
-    T3CODE_ENV+=("HINDSIGHT_DIAG_FILE=$PROJ_ABS/state/hindsight-memory/diag.jsonl")
+    T3CODE_ENV+=("HINDSIGHT_CONFIG=$HINDSIGHT_PROFILE" "HINDSIGHT_DIAG_FILE=$PROJ_ABS/state/hindsight-memory/diag.jsonl")
+  fi
+  if { [ "$KIND" = ship ] || [ "$KIND" = scout ]; } && [ -n "$HINDSIGHT_PROFILE" ]; then
+    T3CODE_ENV+=("HINDSIGHT_CONFIG=$HINDSIGHT_PROFILE")
+  fi
+  if { [ "$KIND" = ship ] || [ "$KIND" = scout ]; } && [ -n "${HINDSIGHT_PROOF:-}" ] && [ -f "$HINDSIGHT_PROOF" ] &&
+    grep -qx 'mechanism=native-hooks' "$HINDSIGHT_PROOF"; then
+    T3CODE_ENV+=("HINDSIGHT_DIAG_FILE=$STATE_REAL/$ID.hindsight-diag.jsonl")
   fi
   if [ "$KIND" = secondmate ]; then
     # The secondmate launch prefix above, value for value, plus the supervisor

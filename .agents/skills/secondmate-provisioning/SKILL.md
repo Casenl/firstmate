@@ -58,8 +58,8 @@ Keep custom charter text focused on the persistent responsibility, available pro
 The scaffolded charter, later copied to `data/charter.md`, owns the standard lifecycle and escalation wording.
 Preserve the generated charter sections unless the domain genuinely needs a hard rule.
 
-Declare the secondmate's Hindsight memory posture before seeding, choosing it from the charter: only a secondmate whose charter owns a named bank may be `recall-and-retain`, and an execution-only secondmate is `recall-only` or `disabled`, never a conversation-memory owner.
-[Secondmate memory](../../../docs/secondmate-memory.md) owns host setup, the launch gate, relaunch, verification, and migration; both seed commands refuse a new secondmate without its line in `config/secondmate-memory`, even before that file exists.
+Load `hindsight-memory-provisioning` before seed, inherited-memory changes, launch, or recovery.
+[Hindsight memory provisioning](../../../docs/hindsight-memory.md) owns posture selection, host setup, migration, and verification; both seed commands refuse a new secondmate without its `secondmate:<id>` line in `config/hindsight-memory` (or the legacy compatibility declaration while the shared file is absent).
 
 Provision a local persistent home and registry entry after the charter is filled:
 
@@ -102,6 +102,7 @@ The same placement-specific launch and deferred bootstrap sweep also propagate t
 Because these paths are gitignored, that propagation is a separate, primary-authoritative copy independent of the tracked-files fast-forward: it re-converges every live home whether or not its tracked files advanced, and it touches only the declared items.
 Propagation failures warn without blocking a local secondmate launch or session-start continuation; a remote prelaunch transfer failure refuses that launch.
 The destination keeps whatever safely validated state the helper left behind.
+An inherited `config/hindsight-memory` change is not converged until the affected home's shared memory gate passes; the config push and bootstrap sync paths rerun it locally or remotely and report a failure.
 For inherited config files, local propagation and the remote sender preserve the destination item on source inspection errors and mirror only proven absence; [`fm-config-inherit-lib.sh`](../../../bin/fm-config-inherit-lib.sh) owns this boundary.
 Inheritance copies the literal `config/crew-harness` file, so a secondmate's own crewmates use the primary's crewmate harness only when it names a concrete adapter such as `codex`; an unset or `default` value has nothing concrete to inherit, and the secondmate's own crewmates fall back to the secondmate's own or detected harness instead.
 Inherited `config/backend` becomes that secondmate home's local runtime-backend default for future spawns only; it never retargets, rewrites, migrates, stops, or restarts an already-live worker endpoint.
